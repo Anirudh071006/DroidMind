@@ -1,0 +1,60 @@
+
+# ==========================================
+# DROIDMIND - GIT IGNORE
+# ==========================================
+
+# Gradle and build outputs
+.gradle/
+.kotlin/
+**/build/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Android Studio
+.idea/
+*.iml
+
+# Local configurations
+local.properties
+secrets.properties
+keystore.properties
+.env
+.env.*
+!.env.example
+
+# Firebase configuration
+google-services.json
+
+# Signing keys
+*.jks
+*.keystore
+*.p12
+*.pem
+
+# Generated application packages
+*.apk
+*.aab
+*.apks
+
+# AI model files
+*.pte
+*.pt
+*.pth
+*.tflite
+*.gguf
+*.onnx
+*.safetensors
+
+# Logs and temporary files
+*.log
+*.tmp
+*.hprof
+
+# Operating system files
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Preserve Gradle wrapper
+!gradle/wrapper/gradle-wrapper.jar
