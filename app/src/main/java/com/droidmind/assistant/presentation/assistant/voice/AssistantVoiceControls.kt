@@ -30,7 +30,9 @@ internal fun AssistantVoiceControls(
     notice: String?,
     enabled: Boolean,
     canInteractNow: () -> Boolean,
-    onAcceptTranscript: (String) -> Unit
+    onAcceptTranscript: (String) -> Unit,
+    settings: VoiceSettingsState,
+    onOpenSettings: () -> Unit
 ) {
     val context = LocalContext.current
     var requestingPermission by remember { mutableStateOf(false) }
@@ -48,7 +50,7 @@ internal fun AssistantVoiceControls(
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IconButton(
-                enabled = enabled && !processing && !reviewing && !requestingPermission,
+                enabled = enabled && settings.value != null && !settings.busy && !processing && !reviewing && !requestingPermission,
                 onClick = {
                     if (canInteractNow()) {
                         if (listening) controller.finishListening()
@@ -73,6 +75,11 @@ internal fun AssistantVoiceControls(
                 modifier = Modifier.weight(1f),
                 style = MaterialTheme.typography.labelLarge
             )
+            if (!listening && !processing && !reviewing && !playing) {
+                TextButton(enabled = enabled && !requestingPermission && !settings.busy, onClick = {
+                    if (canInteractNow()) onOpenSettings()
+                }) { Text("Voice settings") }
+            }
             if (listening || processing || reviewing) {
                 TextButton(onClick = controller::discardTranscript) { Text("Discard") }
             }
@@ -108,8 +115,15 @@ internal fun AssistantVoiceControls(
             Text(output.message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
         }
         notice?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+        if (settings.busy) Text("Loading or saving voice preferences…", style = MaterialTheme.typography.labelSmall)
+        settings.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
         if (enabled && input == SpeechInputState.Idle && !playing) {
-            Text("System speech services may process audio or text online.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                if (settings.value?.recognitionMode == com.droidmind.assistant.core.voice.RecognitionMode.ON_DEVICE_ONLY)
+                    "On-device recognition only. Read aloud may still use an online voice."
+                else "System speech services may process audio or text online.",
+                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }

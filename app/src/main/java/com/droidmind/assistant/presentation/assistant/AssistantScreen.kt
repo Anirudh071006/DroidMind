@@ -21,6 +21,7 @@ import com.droidmind.assistant.core.voice.SpeechInputState
 import com.droidmind.assistant.core.voice.SpeechOutputState
 import com.droidmind.assistant.presentation.assistant.voice.AssistantVoiceController
 import com.droidmind.assistant.presentation.assistant.voice.AssistantVoiceControls
+import com.droidmind.assistant.presentation.assistant.voice.VoiceSettingsDialog
 import com.droidmind.assistant.presentation.assistant.voice.VoiceInteractionPolicy
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -90,6 +91,8 @@ fun AssistantScreen(
     val voiceInput by voice.input.collectAsStateWithLifecycle()
     val voiceOutput by voice.output.collectAsStateWithLifecycle()
     val voiceNotice by voice.notice.collectAsStateWithLifecycle()
+    val voiceSettings by voice.preferences.collectAsStateWithLifecycle()
+    var showVoiceSettings by remember { mutableStateOf(false) }
     DisposableEffect(voice) { onDispose { voice.close() } }
 
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -99,7 +102,10 @@ fun AssistantScreen(
     DisposableEffect(lifecycle, assistantViewModel, voice) {
         fun syncForeground() {
             assistantForeground = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
-            if (!assistantForeground) voice.setEnabled(false)
+            if (!assistantForeground) {
+                voice.setEnabled(false)
+                showVoiceSettings = false
+            }
             assistantViewModel.setAssistantForeground(assistantForeground)
         }
         val observer = LifecycleEventObserver { _, _ -> syncForeground() }
@@ -130,7 +136,7 @@ fun AssistantScreen(
             busy = current.isBusy || current.isAgentRequest,
             overlayOpen = drawerState.currentValue != DrawerValue.Closed ||
                 drawerState.targetValue != DrawerValue.Closed || showNewChatDialog ||
-                pendingConversationId != null || current.conversationSwitchError != null
+                pendingConversationId != null || showVoiceSettings || current.conversationSwitchError != null
         )
     }
 
@@ -139,11 +145,11 @@ fun AssistantScreen(
         busy = uiState.isBusy || uiState.isAgentRequest,
         overlayOpen = drawerState.currentValue != DrawerValue.Closed ||
             drawerState.targetValue != DrawerValue.Closed || showNewChatDialog ||
-            pendingConversationId != null || uiState.conversationSwitchError != null
+            pendingConversationId != null || showVoiceSettings || uiState.conversationSwitchError != null
     )
     SideEffect { voice.setEnabled(voiceEnabled) }
     LaunchedEffect(uiState.conversationId) { voice.cancelAll() }
-    val voiceCanRead = voiceEnabled && voiceInput !is SpeechInputState.Listening &&
+    val voiceCanRead = voiceEnabled && voiceSettings.value != null && !voiceSettings.busy && voiceInput !is SpeechInputState.Listening &&
         voiceInput !is SpeechInputState.Processing && voiceInput !is SpeechInputState.Result
     // ========================================
     // NEW CONVERSATION ACTION
@@ -586,6 +592,13 @@ fun AssistantScreen(
                 notice = voiceNotice,
                 enabled = voiceEnabled,
                 canInteractNow = ::voiceCanInteractNow,
+                settings = voiceSettings,
+                onOpenSettings = {
+                    if (voiceCanInteractNow()) {
+                        voice.setEnabled(false)
+                        showVoiceSettings = true
+                    }
+                },
                 onAcceptTranscript = { transcript ->
                     if (voiceCanInteractNow()) {
                         val draft = assistantViewModel.uiState.value.inputText
@@ -616,6 +629,22 @@ fun AssistantScreen(
                     assistantViewModel::stopGeneration
             )
         }
+    }
+
+    // ========================================
+    // VOICE SETTINGS
+    // ========================================
+    if (showVoiceSettings && assistantForeground) {
+        VoiceSettingsDialog(
+            state = voiceSettings,
+            onSave = { settings ->
+                if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && !assistantViewModel.uiState.value.isBusy) {
+                    voice.savePreferences(settings)
+                }
+            },
+            onRetry = voice::reloadPreferences,
+            onDismiss = { showVoiceSettings = false }
+        )
     }
 
     // ========================================

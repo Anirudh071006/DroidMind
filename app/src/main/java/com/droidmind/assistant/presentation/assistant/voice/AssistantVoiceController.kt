@@ -6,7 +6,9 @@ import com.droidmind.assistant.core.voice.AndroidSpeechToText
 import com.droidmind.assistant.core.voice.AndroidTextToSpeech
 import com.droidmind.assistant.core.voice.SpeechInputState
 import com.droidmind.assistant.core.voice.SpeechOutputState
-import com.droidmind.assistant.core.voice.VoiceOptions
+import com.droidmind.assistant.core.voice.VoicePreferences
+import com.droidmind.assistant.data.local.voice.VoicePreferencesRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -21,7 +23,9 @@ internal class AssistantVoiceController(context: Context) : AutoCloseable {
     private val recognition = AndroidSpeechToText(context)
     private val playback = AndroidTextToSpeech(context)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val options = VoiceOptions()
+    private val repository = VoicePreferencesRepository(context)
+    private val mutablePreferences = MutableStateFlow(VoiceSettingsState())
+    val preferences = mutablePreferences.asStateFlow()
     val input = recognition.state
     val output = playback.state
     private val mutableNotice = MutableStateFlow<String?>(null)
@@ -31,6 +35,7 @@ internal class AssistantVoiceController(context: Context) : AutoCloseable {
     private var pendingSpeech: String? = null
 
     init {
+        reloadPreferences()
         scope.launch {
             output.collect { state ->
                 // Ignore an emission that has already been superseded.
@@ -40,12 +45,45 @@ internal class AssistantVoiceController(context: Context) : AutoCloseable {
                         val text = pendingSpeech
                         pendingSpeech = null
                         if (enabled && !closed && text != null && !isInputActive()) {
-                            playback.speak(text, options)
+                            preferences.value.value?.let { playback.speak(text, it.playbackOptions()) }
                         }
                     }
                     is SpeechOutputState.Error -> pendingSpeech = null
                     else -> Unit
                 }
+            }
+        }
+    }
+
+    @MainThread
+    fun reloadPreferences() {
+        if (closed || mutablePreferences.value.busy) return
+        cancelAll()
+        mutablePreferences.value = VoiceSettingsState(busy = true)
+        scope.launch {
+            try {
+                mutablePreferences.value = VoiceSettingsState(value = repository.load())
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) {
+                mutablePreferences.value = VoiceSettingsState(error = "Unable to load voice preferences. Retry or explicitly save new settings.")
+            }
+        }
+    }
+
+    @MainThread
+    fun savePreferences(value: VoicePreferences) {
+        if (closed || mutablePreferences.value.busy) return
+        cancelAll()
+        val previous = mutablePreferences.value.value
+        mutablePreferences.value = VoiceSettingsState(value = previous, busy = true)
+        scope.launch {
+            try {
+                repository.save(value)
+                mutablePreferences.value = VoiceSettingsState(value = value, saved = true)
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) {
+                // A write failure is not permission to fall back to system recognition.
+                mutablePreferences.value = VoiceSettingsState(error = "Unable to save voice preferences. Retry loading or save again.")
             }
         }
     }
@@ -67,7 +105,8 @@ internal class AssistantVoiceController(context: Context) : AutoCloseable {
         if (closed || !enabled || isInputActive()) return
         stopPlayback()
         mutableNotice.value = null
-        recognition.start(options)
+        val settings = preferences.value
+        if (!settings.busy) settings.value?.let { recognition.start(it.recognitionOptions()) }
     }
 
     @MainThread
@@ -102,6 +141,9 @@ internal class AssistantVoiceController(context: Context) : AutoCloseable {
     fun readAloud(text: String) {
         if (closed || !enabled || isInputActive()) return
         mutableNotice.value = null
+        val settings = preferences.value
+        if (settings.busy) return
+        val options = settings.value?.playbackOptions() ?: return
         val content = VoiceInteractionPolicy.playbackText(text)
         if (content == null) {
             mutableNotice.value = "Read aloud supports non-empty responses up to 3,000 characters."
@@ -160,3 +202,10 @@ internal class AssistantVoiceController(context: Context) : AutoCloseable {
         playback.close()
     }
 }
+
+internal data class VoiceSettingsState(
+    val value: VoicePreferences? = null,
+    val busy: Boolean = false,
+    val error: String? = null,
+    val saved: Boolean = false
+)
