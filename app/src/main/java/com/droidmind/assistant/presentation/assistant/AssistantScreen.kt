@@ -22,6 +22,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import com.droidmind.assistant.presentation.assistant.agent.AgentChatPolicy
+import com.droidmind.assistant.presentation.assistant.agent.UnifiedAgentApprovalCard
 
 import com.droidmind.assistant.domain.model.ChatMessage
 import com.droidmind.assistant.domain.model.MessageRole
@@ -74,6 +79,26 @@ fun AssistantScreen(
 
     val scope = rememberCoroutineScope()
 
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var assistantForeground by remember(lifecycle) {
+        mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+    }
+    DisposableEffect(lifecycle, assistantViewModel) {
+        fun syncForeground() {
+            assistantForeground = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+            assistantViewModel.setAssistantForeground(assistantForeground)
+        }
+        val observer = LifecycleEventObserver { _, _ -> syncForeground() }
+        lifecycle.addObserver(observer)
+        syncForeground()
+        onDispose {
+            lifecycle.removeObserver(observer)
+            assistantViewModel.setAssistantForeground(false)
+        }
+    }
+
+
+
     var showNewChatDialog by rememberSaveable {
         mutableStateOf(false)
     }
@@ -86,7 +111,7 @@ fun AssistantScreen(
 
     fun requestNewChat() {
 
-        if (uiState.isLoading || uiState.isSaving) {
+        if (uiState.isLoading || uiState.isSaving || uiState.isAgentRequest) {
             return
         }
 
@@ -115,7 +140,9 @@ fun AssistantScreen(
         uiState.isSaving,
         uiState.streamingText,
         uiState.errorMessage,
-        uiState.isStopped
+        uiState.isStopped,
+        uiState.agentApproval?.id,
+        uiState.agentPreviousOutcomes
     ) {
 
         if (
@@ -166,7 +193,7 @@ fun AssistantScreen(
 
                 canStartNewChat =
                     !uiState.isLoading &&
-                            !uiState.isSaving,
+                            !uiState.isSaving && !uiState.isAgentRequest,
 
                 canOpenConversation =
                     !uiState.isBusy,
@@ -259,7 +286,7 @@ fun AssistantScreen(
 
                 enabled =
                     !uiState.isLoading &&
-                            !uiState.isSaving,
+                            !uiState.isSaving && !uiState.isAgentRequest,
 
                 onOpenHistory = {
 
@@ -272,6 +299,7 @@ fun AssistantScreen(
                     requestNewChat()
                 }
             )
+
 
             HorizontalDivider(
                 color =
@@ -336,6 +364,7 @@ fun AssistantScreen(
                                     !uiState.isBusy &&
                                     uiState.errorMessage == null &&
                                     !uiState.isStopped &&
+                                    !AgentChatPolicy.isAgentOutcome(message.content) &&
                                     message.id ==
                                     uiState.messages.lastOrNull()?.id
 
@@ -408,6 +437,29 @@ fun AssistantScreen(
                             }
                         }
 
+                    } else if (uiState.isAgentRequest) {
+                        item(key = "request-status") {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (uiState.agentPreviousOutcomes.isNotBlank()) {
+                                    Text("Previous tool outcomes", style = MaterialTheme.typography.titleSmall)
+                                    SelectionContainer { Text(uiState.agentPreviousOutcomes) }
+                                }
+                                val approval = uiState.agentApproval
+                                if (approval != null) {
+                                    UnifiedAgentApprovalCard(
+                                        approval = approval,
+                                        enabled = assistantForeground,
+                                        onDecision = { approved ->
+                                            if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                                                assistantViewModel.respondToAgentApproval(approval.id, approved)
+                                            }
+                                        }
+                                    )
+                                } else {
+                                    PersistenceIndicator("Preparing or processing action...")
+                                }
+                            }
+                        }
                     } else if (uiState.isGenerating) {
 
                         item(key = "request-status") {
@@ -478,7 +530,7 @@ fun AssistantScreen(
 
                 isLocked =
                     uiState.isLoading ||
-                            uiState.isSaving,
+                            uiState.isSaving || !assistantForeground,
 
                 onTextChange =
                     assistantViewModel::updateInput,
@@ -523,7 +575,7 @@ fun AssistantScreen(
 
                     enabled =
                         !uiState.isLoading &&
-                                !uiState.isSaving,
+                                !uiState.isSaving && !uiState.isAgentRequest,
 
                     onClick = {
 
@@ -723,7 +775,7 @@ private fun AssistantHeader(
                 color = MaterialTheme.colorScheme.onSurface
             )
             Text(
-                text = "Powered by Gemini",
+                text = "Local tools + Gemini",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -791,10 +843,10 @@ private fun AssistantWelcomeSection(
             Spacer(modifier = Modifier.height(12.dp))
 
             val suggestions = listOf(
-                "Plan my day",
-                "Explain Kotlin coroutines",
-                "Create a study plan",
-                "Help me prepare for Android interviews"
+                "Check my battery",
+                "Calculate 125 × 8",
+                "Set a timer for 10 minutes",
+                "Explain Kotlin coroutines"
             )
 
             suggestions.forEach { suggestion ->
@@ -972,7 +1024,7 @@ private fun ChatMessageBubble(
 
             ) {
 
-                if (isUser || isStreaming) {
+                if (isUser || isStreaming || AgentChatPolicy.isAgentOutcome(message.content)) {
 
                     // Plain text for user messages
                     // and incomplete streaming responses
