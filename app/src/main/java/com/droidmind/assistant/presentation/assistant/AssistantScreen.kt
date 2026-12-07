@@ -16,6 +16,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import com.droidmind.assistant.core.voice.SpeechInputState
+import com.droidmind.assistant.core.voice.SpeechOutputState
+import com.droidmind.assistant.presentation.assistant.voice.AssistantVoiceController
+import com.droidmind.assistant.presentation.assistant.voice.AssistantVoiceControls
+import com.droidmind.assistant.presentation.assistant.voice.VoiceInteractionPolicy
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -79,13 +85,21 @@ fun AssistantScreen(
 
     val scope = rememberCoroutineScope()
 
+    val voiceContext = LocalContext.current.applicationContext
+    val voice = remember(voiceContext) { AssistantVoiceController(voiceContext) }
+    val voiceInput by voice.input.collectAsStateWithLifecycle()
+    val voiceOutput by voice.output.collectAsStateWithLifecycle()
+    val voiceNotice by voice.notice.collectAsStateWithLifecycle()
+    DisposableEffect(voice) { onDispose { voice.close() } }
+
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var assistantForeground by remember(lifecycle) {
         mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
     }
-    DisposableEffect(lifecycle, assistantViewModel) {
+    DisposableEffect(lifecycle, assistantViewModel, voice) {
         fun syncForeground() {
             assistantForeground = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+            if (!assistantForeground) voice.setEnabled(false)
             assistantViewModel.setAssistantForeground(assistantForeground)
         }
         val observer = LifecycleEventObserver { _, _ -> syncForeground() }
@@ -93,6 +107,7 @@ fun AssistantScreen(
         syncForeground()
         onDispose {
             lifecycle.removeObserver(observer)
+            voice.setEnabled(false)
             assistantViewModel.setAssistantForeground(false)
         }
     }
@@ -105,11 +120,37 @@ fun AssistantScreen(
     var pendingConversationId by rememberSaveable {
         mutableStateOf<String?>(null)
     }
+
+    val displayedConversationId = uiState.conversationId
+    fun voiceCanInteractNow(): Boolean {
+        val current = assistantViewModel.uiState.value
+        if (current.conversationId != displayedConversationId) return false
+        return VoiceInteractionPolicy.canInteract(
+            foreground = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED),
+            busy = current.isBusy || current.isAgentRequest,
+            overlayOpen = drawerState.currentValue != DrawerValue.Closed ||
+                drawerState.targetValue != DrawerValue.Closed || showNewChatDialog ||
+                pendingConversationId != null || current.conversationSwitchError != null
+        )
+    }
+
+    val voiceEnabled = VoiceInteractionPolicy.canInteract(
+        foreground = assistantForeground,
+        busy = uiState.isBusy || uiState.isAgentRequest,
+        overlayOpen = drawerState.currentValue != DrawerValue.Closed ||
+            drawerState.targetValue != DrawerValue.Closed || showNewChatDialog ||
+            pendingConversationId != null || uiState.conversationSwitchError != null
+    )
+    SideEffect { voice.setEnabled(voiceEnabled) }
+    LaunchedEffect(uiState.conversationId) { voice.cancelAll() }
+    val voiceCanRead = voiceEnabled && voiceInput !is SpeechInputState.Listening &&
+        voiceInput !is SpeechInputState.Processing && voiceInput !is SpeechInputState.Result
     // ========================================
     // NEW CONVERSATION ACTION
     // ========================================
 
     fun requestNewChat() {
+        voice.cancelAll()
 
         if (uiState.isLoading || uiState.isSaving || uiState.isAgentRequest) {
             return
@@ -289,7 +330,7 @@ fun AssistantScreen(
                             !uiState.isSaving && !uiState.isAgentRequest,
 
                 onOpenHistory = {
-
+                    voice.cancelAll()
                     scope.launch {
                         drawerState.open()
                     }
@@ -385,13 +426,25 @@ fun AssistantScreen(
                                     canRegenerate =
                                         canRegenerate,
 
-                                    onRegenerate =
-                                        assistantViewModel::regenerateLastResponse,
+                                    onRegenerate = {
+                                        voice.cancelAll()
+                                        assistantViewModel.regenerateLastResponse()
+                                    },
 
                                     modifier = Modifier.padding(
                                         start = 4.dp
                                     )
                                 )
+                                TextButton(
+                                    enabled = voiceCanRead && voiceOutput != SpeechOutputState.Initializing,
+                                    onClick = {
+                                        val current = assistantViewModel.uiState.value
+                                        if (voiceCanInteractNow() && current.conversationId == uiState.conversationId &&
+                                            current.messages.any { it.id == message.id && it.content == message.content }) {
+                                            voice.readAloud(message.content)
+                                        }
+                                    }
+                                ) { Text("Read aloud") }
                             }
                         }
                     }
@@ -490,8 +543,10 @@ fun AssistantScreen(
                                 message =
                                     uiState.errorMessage.orEmpty(),
 
-                                onRetry =
-                                    assistantViewModel::retryLastMessage,
+                                onRetry = {
+                                    voice.cancelAll()
+                                    assistantViewModel.retryLastMessage()
+                                },
 
                                 canRetry =
                                     uiState.canRetry
@@ -503,8 +558,10 @@ fun AssistantScreen(
                         item(key = "request-status") {
 
                             GenerationStoppedCard(
-                                onRetry =
-                                    assistantViewModel::retryLastMessage
+                                onRetry = {
+                                    voice.cancelAll()
+                                    assistantViewModel.retryLastMessage()
+                                }
                             )
                         }
                     }
@@ -522,6 +579,21 @@ fun AssistantScreen(
             // MESSAGE COMPOSER
             // =================================
 
+            AssistantVoiceControls(
+                controller = voice,
+                input = voiceInput,
+                output = voiceOutput,
+                notice = voiceNotice,
+                enabled = voiceEnabled,
+                canInteractNow = ::voiceCanInteractNow,
+                onAcceptTranscript = { transcript ->
+                    if (voiceCanInteractNow()) {
+                        val draft = assistantViewModel.uiState.value.inputText
+                        voice.acceptTranscript(draft, transcript)?.let(assistantViewModel::updateInput)
+                    }
+                }
+            )
+
             MessageComposer(
 
                 text = uiState.inputText,
@@ -535,8 +607,10 @@ fun AssistantScreen(
                 onTextChange =
                     assistantViewModel::updateInput,
 
-                onSend =
-                    assistantViewModel::sendMessage,
+                onSend = {
+                    voice.cancelAll()
+                    assistantViewModel.sendMessage()
+                },
 
                 onStop =
                     assistantViewModel::stopGeneration
