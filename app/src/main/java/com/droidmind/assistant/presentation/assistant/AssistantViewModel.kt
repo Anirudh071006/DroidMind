@@ -1,7 +1,12 @@
-
 package com.droidmind.assistant.presentation.assistant
 
 import android.util.Log
+import com.droidmind.assistant.agent.orchestrator.AgentApprovalPreview
+import com.droidmind.assistant.agent.orchestrator.AgentOrchestrator
+import com.droidmind.assistant.agent.orchestrator.AgentRunResult
+import com.droidmind.assistant.agent.planner.AgentPlanningResult
+import com.droidmind.assistant.agent.router.IntentRouter
+import com.droidmind.assistant.presentation.assistant.agent.AgentChatPolicy
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 
@@ -40,7 +45,10 @@ data class AssistantUiState(
     val errorMessage: String? = null,
     val isStopped: Boolean = false,
     val canRetry: Boolean = false,
-    val conversationSwitchError: String? = null
+    val conversationSwitchError: String? = null,
+    val isAgentRequest: Boolean = false,
+    val agentApproval: AgentApprovalPreview? = null,
+    val agentPreviousOutcomes: String = ""
 ) {
 
     val isBusy: Boolean
@@ -65,7 +73,9 @@ private data class GenerationRequest(
 @HiltViewModel
 class AssistantViewModel @Inject constructor(
     private val aiRepository: AiRepository,
-    private val conversationRepository: ConversationRepository
+    private val conversationRepository: ConversationRepository,
+    private val intentRouter: IntentRouter,
+    private val agentOrchestrator: AgentOrchestrator
 ) : ViewModel() {
 
     private val _uiState =
@@ -82,6 +92,11 @@ class AssistantViewModel @Inject constructor(
     private var pendingResponse: ChatMessage? = null
 
     private var restoreFailed = false
+
+    // All callbacks and state transitions are main-thread confined.
+    private var assistantForeground = false
+    private var activeAgentRequest: GenerationRequest? = null
+    private var pendingAgentApproval: AgentRunResult.AwaitingConfirmation? = null
 
     // ========================================
     // RESTORE CHAT ON APPLICATION START
@@ -136,8 +151,11 @@ class AssistantViewModel @Inject constructor(
                 val hasUnansweredMessage =
                     lastMessage?.role == MessageRole.USER
 
+                val canReplay = hasUnansweredMessage &&
+                    lastMessage != null && AgentChatPolicy.canReplayChat(intentRouter, lastMessage.content)
+
                 pendingRequest =
-                    if (hasUnansweredMessage && lastMessage != null) {
+                    if (canReplay && lastMessage != null) {
 
                         GenerationRequest(
                             conversationId =
@@ -160,12 +178,11 @@ class AssistantViewModel @Inject constructor(
                         messages = savedMessages,
                         isLoading = false,
                         errorMessage = if (hasUnansweredMessage) {
-                            "The previous response did not finish. " +
-                                    "You can retry the request."
+                            AgentChatPolicy.interruptedMessage(canReplay)
                         } else {
                             null
                         },
-                        canRetry = hasUnansweredMessage
+                        canRetry = canReplay
                     )
                 }
 
@@ -310,7 +327,8 @@ class AssistantViewModel @Inject constructor(
                     conversationId = conversationId,
                     prompt = prompt,
                     history = history
-                )
+                ),
+                allowAgent = true
             )
         }
     }
@@ -320,9 +338,19 @@ class AssistantViewModel @Inject constructor(
     // ========================================
 
     private fun startGeneration(
-        request: GenerationRequest
+        request: GenerationRequest,
+        allowAgent: Boolean = false
     ) {
-
+        // Retry/regenerate must NEVER enter the action-capable path.
+        if (!AgentChatPolicy.canReplayChat(intentRouter, request.prompt)) {
+            if (allowAgent && request.replaceMessageId == null) {
+                startAgentGeneration(request)
+            } else {
+                _uiState.update { it.copy(isSaving = false, isGenerating = false,
+                    canRetry = false, errorMessage = AgentChatPolicy.interruptedMessage(false)) }
+            }
+            return
+        }
         pendingRequest = request
         pendingResponse = null
 
@@ -349,7 +377,7 @@ class AssistantViewModel @Inject constructor(
 
                     aiRepository.streamResponse(
                         prompt = request.prompt,
-                        history = request.history
+                        history = AgentChatPolicy.cloudHistory(request.history)
                     ).collect { chunk ->
 
                         if (currentRequestId == requestId) {
@@ -422,6 +450,109 @@ class AssistantViewModel @Inject constructor(
                 response = response
             )
         }
+    }
+
+    // ========================================
+    // UNIFIED AGENT EXECUTION (fresh sends only)
+    // ========================================
+
+    fun setAssistantForeground(visible: Boolean) {
+        assistantForeground = visible
+        if (!visible) stopAgentRun()
+    }
+
+    private fun startAgentGeneration(request: GenerationRequest) {
+        pendingRequest = request
+        pendingResponse = null
+        activeAgentRequest = request
+        pendingAgentApproval = null
+        val token = ++requestId
+        _uiState.update { it.copy(isSaving = false, isGenerating = true,
+            streamingText = "", errorMessage = null, isStopped = false, canRetry = false,
+            isAgentRequest = true, agentApproval = null, agentPreviousOutcomes = "") }
+        if (!assistantForeground) {
+            stopAgentRun()
+            return
+        }
+        launchAgent(token, request) {
+            agentOrchestrator.start(request.prompt, AgentChatPolicy.cloudHistory(request.history))
+        }
+    }
+
+    fun respondToAgentApproval(id: String, approved: Boolean) {
+        val pending = pendingAgentApproval ?: return
+        val request = activeAgentRequest ?: return
+        if (!assistantForeground || pending.approval.id != id ||
+            _uiState.value.agentApproval?.id != id) return
+        // Consume the UI capability before launching. The orchestrator also enforces one-time use.
+        pendingAgentApproval = null
+        _uiState.update { it.copy(agentApproval = null) }
+        val token = ++requestId
+        launchAgent(token, request) { agentOrchestrator.respond(pending, id, approved) }
+    }
+
+    private fun launchAgent(token: Long, request: GenerationRequest,
+                            operation: suspend () -> AgentRunResult) {
+        generationJob = viewModelScope.launch {
+            val result = try {
+                withTimeout(120_000L) { operation() }
+            } catch (e: TimeoutCancellationException) {
+                if (token == requestId) finishAgent(request,
+                    AgentChatPolicy.interruptionWithOutcomes(_uiState.value.agentPreviousOutcomes))
+                return@launch
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logFailure("Agent request", e)
+                if (token == requestId) finishAgent(request,
+                    AgentChatPolicy.interruptionWithOutcomes(_uiState.value.agentPreviousOutcomes))
+                return@launch
+            }
+            if (token != requestId || activeAgentRequest !== request) return@launch
+            when (result) {
+                is AgentRunResult.AwaitingConfirmation -> {
+                    pendingAgentApproval = result
+                    _uiState.update { it.copy(agentApproval = result.approval,
+                        agentPreviousOutcomes = AgentChatPolicy.formatResults(result.previousResults)) }
+                    if (!assistantForeground) stopAgentRun()
+                }
+                else -> finishAgent(request, AgentChatPolicy.describe(result,
+                    _uiState.value.agentPreviousOutcomes))
+            }
+        }
+    }
+
+    private suspend fun finishAgent(request: GenerationRequest, text: String) {
+        activeAgentRequest = null
+        pendingAgentApproval = null
+        val response = ChatMessage(content = AgentChatPolicy.mark(text), role = MessageRole.ASSISTANT)
+        pendingResponse = response
+        // Keep the busy flag set until saveCompletedResponse switches to database saving.
+        _uiState.update { it.copy(isAgentRequest = false, agentApproval = null,
+            agentPreviousOutcomes = "") }
+        saveCompletedResponse(request, response)
+    }
+
+    private fun stopAgentRun() {
+        val request = activeAgentRequest ?: return
+        val wasAwaiting = pendingAgentApproval != null
+        val outcomes = _uiState.value.agentPreviousOutcomes
+        val text = if (wasAwaiting) {
+            listOf("Approval discarded. No further action was executed.", outcomes)
+                .filter { it.isNotBlank() }.joinToString("\n\n")
+        } else AgentChatPolicy.interruptionWithOutcomes(outcomes)
+        ++requestId
+        pendingAgentApproval = null
+        activeAgentRequest = null
+        generationJob?.cancel()
+        generationJob = null
+        // Persist cancellation as an outcome. Never automatically retry a native action.
+        val response = ChatMessage(content = AgentChatPolicy.mark(text), role = MessageRole.ASSISTANT)
+        pendingResponse = response
+        _uiState.update { it.copy(isAgentRequest = false, agentApproval = null,
+            agentPreviousOutcomes = "", isGenerating = false, isSaving = true,
+            streamingText = response.content, canRetry = false) }
+        viewModelScope.launch { saveCompletedResponse(request, response) }
     }
 
     // ========================================
@@ -562,6 +693,10 @@ class AssistantViewModel @Inject constructor(
     // ========================================
 
     fun stopGeneration() {
+        if (activeAgentRequest != null) {
+            stopAgentRun()
+            return
+        }
 
         val state = _uiState.value
 
@@ -677,6 +812,9 @@ class AssistantViewModel @Inject constructor(
             return
         }
 
+        if (AgentChatPolicy.isAgentOutcome(lastAssistantMessage.content) ||
+            !AgentChatPolicy.canReplayChat(intentRouter, lastUserMessage.content)) return
+
         // Retain the previous saved answer until
         // its replacement is successfully saved
 
@@ -750,6 +888,9 @@ class AssistantViewModel @Inject constructor(
                 val hasUnansweredMessage =
                     lastMessage?.role == MessageRole.USER
 
+                val canReplay = hasUnansweredMessage &&
+                    lastMessage != null && AgentChatPolicy.canReplayChat(intentRouter, lastMessage.content)
+
                 // Invalidate previous generation requests
 
                 requestId++
@@ -765,10 +906,7 @@ class AssistantViewModel @Inject constructor(
                 // previously unanswered prompts
 
                 pendingRequest =
-                    if (
-                        hasUnansweredMessage &&
-                        lastMessage != null
-                    ) {
+                    if (canReplay && lastMessage != null) {
 
                         GenerationRequest(
 
@@ -798,15 +936,14 @@ class AssistantViewModel @Inject constructor(
                     errorMessage =
                         if (hasUnansweredMessage) {
 
-                            "The previous response did not finish. " +
-                                    "You can retry the request."
+                            AgentChatPolicy.interruptedMessage(canReplay)
 
                         } else {
 
                             null
                         },
 
-                    canRetry = hasUnansweredMessage
+                    canRetry = canReplay
                 )
 
             } catch (e: CancellationException) {
@@ -999,7 +1136,7 @@ class AssistantViewModel @Inject constructor(
 
         val state = _uiState.value
 
-        if (state.isLoading || state.isSaving) {
+        if (state.isLoading || state.isSaving || state.isAgentRequest) {
             return
         }
 

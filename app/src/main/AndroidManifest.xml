@@ -2,6 +2,39 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.INTERNET" />
+
+    <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
+    <queries>
+
+        <!-- YouTube -->
+        <package android:name="com.google.android.youtube" />
+
+        <!-- WhatsApp -->
+        <package android:name="com.whatsapp" />
+
+        <!-- WhatsApp Business -->
+        <package android:name="com.whatsapp.w4b" />
+
+        <!-- Instagram -->
+        <package android:name="com.instagram.android" />
+
+        <!-- Chrome -->
+        <package android:name="com.android.chrome" />
+
+        <!-- Gmail -->
+        <package android:name="com.google.android.gm" />
+
+        <!-- Google Maps -->
+        <package android:name="com.google.android.apps.maps" />
+
+        <!-- Spotify -->
+        <package android:name="com.spotify.music" />
+
+        <!-- Telegram -->
+        <package android:name="org.telegram.messenger" />
+
+    </queries>
+
     <application
         android:name=".DroidMindApplication"
         android:allowBackup="true"
@@ -25,5 +58,4 @@
             </intent-filter>
         </activity>
     </application>
-
 </manifest>
