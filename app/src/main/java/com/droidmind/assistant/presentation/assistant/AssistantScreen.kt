@@ -28,6 +28,8 @@ import com.droidmind.assistant.presentation.assistant.voice.AssistantVoiceContro
 import com.droidmind.assistant.presentation.assistant.voice.AssistantVoiceControls
 import com.droidmind.assistant.presentation.assistant.voice.VoiceSettingsDialog
 import com.droidmind.assistant.presentation.assistant.voice.VoiceInteractionPolicy
+import com.droidmind.assistant.core.memory.MemoryPolicy
+import com.droidmind.assistant.presentation.assistant.memory.PersonalMemoryDialog
 import com.droidmind.assistant.core.notification.NotificationChatQuery
 import com.droidmind.assistant.presentation.assistant.notification.NotificationChatDialog
 import androidx.compose.ui.text.font.FontWeight
@@ -103,6 +105,7 @@ fun AssistantScreen(
     val voiceSettings by voice.preferences.collectAsStateWithLifecycle()
     var showVoiceSettings by remember { mutableStateOf(false) }
     var notificationQuery by remember { mutableStateOf<NotificationChatQuery.Request?>(null) }
+    var memoryRequest by remember { mutableStateOf<MemoryPolicy.Request?>(null) }
     DisposableEffect(voice) { onDispose { voice.close() } }
 
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -116,6 +119,7 @@ fun AssistantScreen(
                 voice.setEnabled(false)
                 showVoiceSettings = false
                 notificationQuery = null
+                memoryRequest = null
             }
             assistantViewModel.setAssistantForeground(assistantForeground)
         }
@@ -147,7 +151,7 @@ fun AssistantScreen(
             busy = current.isBusy || current.isAgentRequest,
             overlayOpen = drawerState.currentValue != DrawerValue.Closed ||
                 drawerState.targetValue != DrawerValue.Closed || showNewChatDialog ||
-                pendingConversationId != null || showVoiceSettings || notificationQuery != null || current.conversationSwitchError != null
+                pendingConversationId != null || showVoiceSettings || notificationQuery != null || memoryRequest != null || current.conversationSwitchError != null
         )
     }
 
@@ -156,10 +160,10 @@ fun AssistantScreen(
         busy = uiState.isBusy || uiState.isAgentRequest,
         overlayOpen = drawerState.currentValue != DrawerValue.Closed ||
             drawerState.targetValue != DrawerValue.Closed || showNewChatDialog ||
-            pendingConversationId != null || showVoiceSettings || notificationQuery != null || uiState.conversationSwitchError != null
+            pendingConversationId != null || showVoiceSettings || notificationQuery != null || memoryRequest != null || uiState.conversationSwitchError != null
     )
     SideEffect { voice.setEnabled(voiceEnabled) }
-    LaunchedEffect(uiState.conversationId) { voice.cancelAll(); notificationQuery = null }
+    LaunchedEffect(uiState.conversationId) { voice.cancelAll(); notificationQuery = null; memoryRequest = null }
     val voiceCanRead = voiceEnabled && voiceSettings.value != null && !voiceSettings.busy && voiceInput !is SpeechInputState.Listening &&
         voiceInput !is SpeechInputState.Processing && voiceInput !is SpeechInputState.Result
     // ========================================
@@ -618,6 +622,12 @@ fun AssistantScreen(
                         ).putExtra(DroidMindNeutralPalette.EXTRA_DARK_THEME, notificationDarkTheme))
                     }
                 },
+                onOpenMemory = {
+                    if (voiceCanInteractNow()) {
+                        voice.cancelAll()
+                        memoryRequest = MemoryPolicy.Request.Manage
+                    }
+                },
                 onOpenSettings = {
                     if (voiceCanInteractNow()) {
                         voice.setEnabled(false)
@@ -647,8 +657,13 @@ fun AssistantScreen(
                     onSend = {
                         if (voiceCanInteractNow()) {
                             voice.cancelAll()
-                            val request = NotificationChatQuery.parse(assistantViewModel.uiState.value.inputText)
-                            if (request != null) {
+                            val draft = assistantViewModel.uiState.value.inputText
+                            val memory = MemoryPolicy.parse(draft)
+                            val request = if (memory == null) NotificationChatQuery.parse(draft) else null
+                            if (memory != null) {
+                                memoryRequest = memory
+                                assistantViewModel.updateInput("")
+                            } else if (request != null) {
                                 // Intercept before the ViewModel saves the message or invokes a model.
                                 notificationQuery = request
                                 assistantViewModel.updateInput("")
@@ -666,6 +681,9 @@ fun AssistantScreen(
     // ========================================
     // VOICE SETTINGS
     // ========================================
+    if (assistantForeground) memoryRequest?.let { request ->
+        PersonalMemoryDialog(request, onDismiss = { memoryRequest = null })
+    }
     if (assistantForeground) notificationQuery?.let { query ->
         NotificationChatDialog(query, onDismiss = { notificationQuery = null })
     }
