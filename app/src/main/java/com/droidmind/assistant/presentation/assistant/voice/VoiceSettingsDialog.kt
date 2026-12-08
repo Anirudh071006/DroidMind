@@ -9,6 +9,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import com.droidmind.assistant.core.voice.RecognitionMode
 import com.droidmind.assistant.core.voice.VoiceLanguage
 import com.droidmind.assistant.core.voice.VoicePreferences
@@ -26,33 +27,61 @@ internal fun VoiceSettingsDialog(
     LaunchedEffect(state.value) { state.value?.let { draft = it } }
     val changed = draft != state.value
     AlertDialog(
+        modifier = Modifier.padding(horizontal = 16.dp).widthIn(max = 440.dp).fillMaxWidth(),
+        properties = DialogProperties(usePlatformDefaultWidth = false),
         onDismissRequest = { if (!state.busy) onDismiss() },
-        title = { Text("Voice settings") },
+        containerColor = MaterialTheme.colorScheme.surface,
+        title = {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Voice settings", style = MaterialTheme.typography.headlineSmall)
+                Text("Personalize input and playback", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        },
         text = {
             Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                LanguagePicker("Input language", draft.inputLanguage, !state.busy) { draft = draft.copy(inputLanguage = it) }
-                LanguagePicker("Read-aloud language", draft.outputLanguage, !state.busy) { draft = draft.copy(outputLanguage = it) }
-                HorizontalDivider()
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("On-device recognition only")
-                        Text("No fallback to system recognition.", style = MaterialTheme.typography.bodySmall)
+                VoiceSettingsGroup("Speech input", "Recognition and privacy") {
+                    LanguagePicker("Input language", draft.inputLanguage, !state.busy) { draft = draft.copy(inputLanguage = it) }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text("On-device only", style = MaterialTheme.typography.titleSmall)
+                            Text("No fallback to system recognition.", style = MaterialTheme.typography.bodySmall)
+                        }
+                        Switch(checked = draft.recognitionMode == RecognitionMode.ON_DEVICE_ONLY,
+                            enabled = !state.busy,
+                            onCheckedChange = { draft = draft.copy(recognitionMode = if (it) RecognitionMode.ON_DEVICE_ONLY else RecognitionMode.SYSTEM_DEFAULT) })
                     }
-                    Switch(
-                        checked = draft.recognitionMode == RecognitionMode.ON_DEVICE_ONLY,
-                        enabled = !state.busy,
-                        onCheckedChange = { draft = draft.copy(recognitionMode = if (it) RecognitionMode.ON_DEVICE_ONLY else RecognitionMode.SYSTEM_DEFAULT) }
-                    )
+                    if (Build.VERSION.SDK_INT < 31 && draft.recognitionMode == RecognitionMode.ON_DEVICE_ONLY) {
+                        Text("Strict on-device recognition is unavailable on this device. Change this setting to use voice input.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
                 }
-                if (Build.VERSION.SDK_INT < 31 && draft.recognitionMode == RecognitionMode.ON_DEVICE_ONLY) {
-                    Text("This device does not support strict on-device recognition. Voice input will be unavailable until you change this setting.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                VoiceSettingsGroup("Speech output", "Read-aloud preferences") {
+                    LanguagePicker("Read-aloud language", draft.outputLanguage, !state.busy) { draft = draft.copy(outputLanguage = it) }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Speech speed", style = MaterialTheme.typography.titleSmall)
+                        Text(String.format(Locale.ROOT, "%.2fx", draft.speechRate), style = MaterialTheme.typography.labelLarge)
+                    }
+                    Slider(value = draft.speechRate, onValueChange = { draft = draft.copy(speechRate = it) }, valueRange = 0.5f..2f, steps = 5, enabled = !state.busy)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Slow", style = MaterialTheme.typography.labelSmall)
+                        Text("Fast", style = MaterialTheme.typography.labelSmall)
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Voice pitch", style = MaterialTheme.typography.titleSmall)
+                        Text(String.format(Locale.ROOT, "%.2fx", draft.pitch), style = MaterialTheme.typography.labelLarge)
+                    }
+                    Slider(value = draft.pitch, onValueChange = { draft = draft.copy(pitch = it) }, valueRange = 0.5f..2f, steps = 5, enabled = !state.busy)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Low", style = MaterialTheme.typography.labelSmall)
+                        Text("High", style = MaterialTheme.typography.labelSmall)
+                    }
                 }
-                Text("Speech speed: " + String.format(Locale.ROOT, "%.2fx", draft.speechRate))
-                Slider(value = draft.speechRate, onValueChange = { draft = draft.copy(speechRate = it) }, valueRange = 0.5f..2f, steps = 5, enabled = !state.busy)
-                Text("Voice pitch: " + String.format(Locale.ROOT, "%.2fx", draft.pitch))
-                Slider(value = draft.pitch, onValueChange = { draft = draft.copy(pitch = it) }, valueRange = 0.5f..2f, steps = 5, enabled = !state.busy)
-                TextButton(enabled = !state.busy, onClick = { draft = VoicePreferences() }) { Text("Reset draft to defaults") }
-                Text("Language support depends on installed speech services. These settings do not change the app language or automatically approve commands. System recognition and read aloud may use the internet.", style = MaterialTheme.typography.bodySmall)
+                VoiceSettingsGroup("Privacy & availability", "You remain in control") {
+                    Text("Language support depends on installed speech services. Settings do not change the app language, translate responses, or approve commands automatically. System recognition and read aloud may use the internet.", style = MaterialTheme.typography.bodySmall)
+                }
+                OutlinedButton(enabled = !state.busy, onClick = { draft = VoicePreferences() }, modifier = Modifier.fillMaxWidth()) { Text("Reset draft to defaults") }
                 if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 state.error?.let {
                     Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
@@ -61,7 +90,7 @@ internal fun VoiceSettingsDialog(
                 if (state.saved && !changed) Text("Preferences saved.", style = MaterialTheme.typography.bodySmall)
             }
         },
-        confirmButton = { TextButton(enabled = changed && !state.busy, onClick = { onSave(draft) }) { Text("Save") } },
+        confirmButton = { Button(enabled = changed && !state.busy, onClick = { onSave(draft) }) { Text("Save") } },
         dismissButton = { TextButton(enabled = !state.busy, onClick = onDismiss) { Text("Done") } }
     )
 }
@@ -78,6 +107,18 @@ private fun LanguagePicker(label: String, language: VoiceLanguage, enabled: Bool
                     DropdownMenuItem(text = { Text(option.label) }, onClick = { expanded = false; onSelected(option) })
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun VoiceSettingsGroup(title: String, subtitle: String, content: @Composable ColumnScope.() -> Unit) {
+    OutlinedCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(2.dp))
+            content()
         }
     }
 }
