@@ -6,6 +6,9 @@ import com.droidmind.assistant.agent.orchestrator.AgentOrchestrator
 import com.droidmind.assistant.agent.orchestrator.AgentRunResult
 import com.droidmind.assistant.agent.planner.AgentPlanningResult
 import com.droidmind.assistant.agent.router.IntentRouter
+import com.droidmind.assistant.agent.router.IntentRoutingResult
+import com.droidmind.assistant.core.processing.AssistantProcessingPreferences
+import com.droidmind.assistant.core.processing.AssistantProcessingPolicy
 import com.droidmind.assistant.presentation.assistant.agent.AgentChatPolicy
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -75,7 +78,8 @@ class AssistantViewModel @Inject constructor(
     private val aiRepository: AiRepository,
     private val conversationRepository: ConversationRepository,
     private val intentRouter: IntentRouter,
-    private val agentOrchestrator: AgentOrchestrator
+    private val agentOrchestrator: AgentOrchestrator,
+    private val processingPreferences: AssistantProcessingPreferences
 ) : ViewModel() {
 
     private val _uiState =
@@ -341,8 +345,35 @@ class AssistantViewModel @Inject constructor(
         request: GenerationRequest,
         allowAgent: Boolean = false
     ) {
+        // Decide before either cloud entry point. Local routes never need connectivity.
+        val route = try {
+            intentRouter.route(request.prompt)
+        } catch (error: Exception) {
+            logFailure("Intent routing", error)
+            _uiState.update { it.copy(isSaving = false, isGenerating = false,
+                canRetry = false, errorMessage = "Unable to classify the request safely. Please send it again.") }
+            return
+        }
+        val blocked = AssistantProcessingPolicy.blockedReason(
+            route, processingPreferences.mode(), processingPreferences.connectivity()
+        )
+        if (blocked != null) {
+            pendingRequest = request
+            pendingResponse = null
+            if (allowAgent && request.replaceMessageId == null) {
+                // Preserve a non-executable local outcome and exclude it from future cloud history.
+                val response = ChatMessage(content = AgentChatPolicy.mark(blocked), role = MessageRole.ASSISTANT)
+                pendingResponse = response
+                _uiState.update { it.copy(isSaving = true, isGenerating = false, canRetry = false) }
+                viewModelScope.launch { saveCompletedResponse(request, response) }
+            } else {
+                _uiState.update { it.copy(isSaving = false, isGenerating = false,
+                    canRetry = route is IntentRoutingResult.Chat, errorMessage = blocked) }
+            }
+            return
+        }
         // Retry/regenerate must NEVER enter the action-capable path.
-        if (!AgentChatPolicy.canReplayChat(intentRouter, request.prompt)) {
+        if (route !is IntentRoutingResult.Chat) {
             if (allowAgent && request.replaceMessageId == null) {
                 startAgentGeneration(request)
             } else {
@@ -429,8 +460,8 @@ class AssistantViewModel @Inject constructor(
 
                 showGenerationError(
                     currentRequestId,
-                    "Unable to complete the AI response. " +
-                            "Check your connection and retry."
+                    "Gemini could not complete this response. Check your internet connection " +
+                            "or try again later. Supported local commands remain available."
                 )
 
                 return@launch

@@ -447,7 +447,7 @@ fun AssistantScreen(
                                     Box(Modifier.weight(1f)) {
                                         ResponseActionBar(
 
-                                            content = message.content,
+                                            content = AgentChatPolicy.displayText(message.content),
 
                                             canRegenerate =
                                                 canRegenerate,
@@ -466,7 +466,7 @@ fun AssistantScreen(
                                             val current = assistantViewModel.uiState.value
                                             if (voiceCanInteractNow() && current.conversationId == uiState.conversationId &&
                                                 current.messages.any { it.id == message.id && it.content == message.content }) {
-                                                voice.readAloud(message.content)
+                                                voice.readAloud(AgentChatPolicy.displayText(message.content))
                                             }
                                         }
                                     ) { Text("Read aloud", style = MaterialTheme.typography.labelMedium) }
@@ -1191,7 +1191,7 @@ private fun ChatMessageBubble(
 
                         Text(
 
-                            text = message.content,
+                            text = if (isUser) message.content else AgentChatPolicy.displayText(message.content),
 
                             modifier = Modifier.padding(
                                 horizontal = 12.dp,

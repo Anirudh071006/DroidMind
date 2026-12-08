@@ -1,6 +1,10 @@
 package com.droidmind.assistant.presentation.assistant.agent
 
 import com.droidmind.assistant.agent.model.AgentToolResult
+import com.droidmind.assistant.agent.model.AgentToolStatus
+import com.droidmind.assistant.agent.orchestrator.AgentRunStatus
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import com.droidmind.assistant.agent.orchestrator.AgentRunResult
 import com.droidmind.assistant.agent.planner.AgentPlanningResult
 import com.droidmind.assistant.agent.router.IntentRouter
@@ -49,23 +53,70 @@ internal object AgentChatPolicy {
         return safe.toList()
     }
 
-    fun formatResults(results: List<AgentToolResult>): String = results.joinToString("\n\n") { result ->
-        buildString {
-            append(result.toolName.replace('_', ' '))
-            append(" — ")
-            append(result.status.name)
-            append('\n')
-            append(result.message)
-            if (result.data.isNotEmpty()) {
-                append('\n')
-                append(result.data.toString())
-            }
+    private val titles = mapOf(
+        "get_battery_status" to "Battery status", "get_date_time" to "Current date and time",
+        "calculate" to "Calculation", "open_app" to "Open app", "open_settings" to "Settings",
+        "set_alarm" to "Alarm", "set_timer" to "Timer", "search_web" to "Web search"
+    )
+
+    // Keep the persisted marker for replay/history safety; strip it only at presentation boundaries.
+    fun displayText(text: String): String {
+        if (!isAgentOutcome(text)) return text
+        val body = text.removePrefix(PREFIX)
+        // Older versions persisted status headings and JSON objects on separate lines.
+        // Only recognize that exact legacy structure. Do not modify ordinary AI messages.
+        val lines = body.lines().toMutableList()
+        if (lines.firstOrNull() in AgentRunStatus.entries.map { it.name }) {
+            lines.removeAt(0)
+            if (lines.isNotEmpty() && lines.first().isBlank()) lines.removeAt(0)
         }
+        val legacyHeading = Regex("^([a-z][a-z0-9 ]*) — (COMPLETED|HANDED_OFF|FAILED|BLOCKED|CANCELLED)$")
+        var legacyResult = false
+        val cleaned = lines.mapNotNull { line ->
+            val match = legacyHeading.matchEntire(line)
+            val key = match?.groupValues?.get(1)?.replace(' ', '_')
+            if (key != null && key in titles) {
+                legacyResult = true
+                val status = AgentToolStatus.valueOf(requireNotNull(match).groupValues[2])
+                title(key, status)
+            } else if (legacyResult && line.startsWith("{") && line.endsWith("}") &&
+                runCatching { Json.parseToJsonElement(line) is JsonObject }.getOrDefault(false)) {
+                null
+            } else line
+        }.toMutableList()
+        if (legacyResult && cleaned.firstOrNull() == "All tool steps completed.") cleaned.removeAt(0)
+        return cleaned.joinToString("\n").trim()
+    }
+
+    private fun title(toolName: String, status: AgentToolStatus): String {
+        val label = titles[toolName] ?: "Requested action"
+        val suffix = when (status) {
+            AgentToolStatus.COMPLETED -> ""
+            AgentToolStatus.HANDED_OFF -> " · Sent to Android"
+            AgentToolStatus.BLOCKED -> " · Not authorized"
+            AgentToolStatus.FAILED -> " · Failed"
+            AgentToolStatus.CANCELLED -> " · Cancelled"
+        }
+        return label + suffix
+    }
+
+    fun formatResults(results: List<AgentToolResult>): String = results.joinToString("\n\n") { result ->
+        title(result.toolName, result.status) + "\n" + result.message
     }
 
     /** Tool outcomes take precedence over model-generated assertions of success. */
     fun describe(result: AgentRunResult, previous: String = ""): String = when (result) {
-        is AgentRunResult.Finished -> combine(result.status.name, result.message, formatResults(result.results))
+        is AgentRunResult.Finished -> {
+            val heading = when (result.status) {
+                AgentRunStatus.COMPLETED -> if (result.results.isEmpty()) result.message else ""
+                AgentRunStatus.HANDED_OFF -> "Requested action sent to Android. External completion is not verified."
+                AgentRunStatus.PARTIAL -> "Some steps could not be completed. " + result.message
+                AgentRunStatus.BLOCKED -> "Action blocked. " + result.message
+                AgentRunStatus.FAILED -> "Request failed. " + result.message
+                AgentRunStatus.CANCELLED -> "Request cancelled. " + result.message
+            }
+            combine(heading, formatResults(result.results))
+        }
         is AgentRunResult.Ignored -> combine(result.message, previous)
         is AgentRunResult.AwaitingConfirmation -> combine("Approval required. No further action authorized.", previous)
         is AgentRunResult.Routed -> combine(when (val route = result.result) {

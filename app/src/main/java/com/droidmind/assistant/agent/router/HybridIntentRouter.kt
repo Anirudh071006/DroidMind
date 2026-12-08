@@ -18,6 +18,23 @@ class HybridIntentRouter @Inject constructor(
                 "Enter a valid request of up to 16000 characters."
             )
 
+        if (MultilingualOfflineCommands.isNegatedAction(prompt)) {
+            return IntentRoutingResult.Chat(input.original)
+        }
+
+        // Translate only complete, explicitly recognized aliases. Reuse existing
+        // matchers and validation, never send rewritten prompts to Gemini.
+        MultilingualOfflineCommands.canonical(prompt)?.let { canonical ->
+            val localInput = normalizer.normalize(canonical)
+                ?: return IntentRoutingResult.Invalid("Invalid local command.")
+            return readOnlyMatcher.match(localInput)
+                ?: userVisibleMatcher.match(localInput)
+                ?: deviceStateMatcher.match(localInput)
+                ?: IntentRoutingResult.Clarification(
+                    "This command could not be validated locally. Please enter the full command in English."
+                )
+        }
+
         val signals = IntentCommandPatterns.inspect(input)
 
         // Do not forward these contexts to the tool-enabled model.
