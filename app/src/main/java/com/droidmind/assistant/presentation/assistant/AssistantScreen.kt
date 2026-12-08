@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -16,6 +17,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.BorderStroke
+import com.droidmind.assistant.ui.theme.DroidMindNeutralPalette
 import androidx.compose.ui.platform.LocalContext
 import com.droidmind.assistant.core.voice.SpeechInputState
 import com.droidmind.assistant.core.voice.SpeechOutputState
@@ -89,6 +94,7 @@ fun AssistantScreen(
     val scope = rememberCoroutineScope()
 
     val notificationContext = LocalContext.current
+    val notificationDarkTheme = DroidMindNeutralPalette.isDark(MaterialTheme.colorScheme)
     val voiceContext = LocalContext.current.applicationContext
     val voice = remember(voiceContext) { AssistantVoiceController(voiceContext) }
     val voiceInput by voice.input.collectAsStateWithLifecycle()
@@ -366,12 +372,12 @@ fun AssistantScreen(
                     .fillMaxWidth(),
 
                 contentPadding = PaddingValues(
-                    horizontal = 20.dp,
-                    vertical = 16.dp
+                    horizontal = 14.dp,
+                    vertical = 9.dp
                 ),
 
                 verticalArrangement =
-                    Arrangement.spacedBy(16.dp)
+                    Arrangement.spacedBy(9.dp)
             ) {
 
                 if (uiState.isLoading) {
@@ -430,32 +436,37 @@ fun AssistantScreen(
 
                             if (isAssistant) {
 
-                                ResponseActionBar(
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Box(Modifier.weight(1f)) {
+                                        ResponseActionBar(
 
-                                    content = message.content,
+                                            content = message.content,
 
-                                    canRegenerate =
-                                        canRegenerate,
+                                            canRegenerate =
+                                                canRegenerate,
 
-                                    onRegenerate = {
-                                        voice.cancelAll()
-                                        assistantViewModel.regenerateLastResponse()
-                                    },
+                                            onRegenerate = {
+                                                voice.cancelAll()
+                                                assistantViewModel.regenerateLastResponse()
+                                            },
 
-                                    modifier = Modifier.padding(
-                                        start = 4.dp
-                                    )
-                                )
-                                TextButton(
-                                    enabled = voiceCanRead && voiceOutput != SpeechOutputState.Initializing,
-                                    onClick = {
-                                        val current = assistantViewModel.uiState.value
-                                        if (voiceCanInteractNow() && current.conversationId == uiState.conversationId &&
-                                            current.messages.any { it.id == message.id && it.content == message.content }) {
-                                            voice.readAloud(message.content)
-                                        }
+                                            modifier = Modifier
+                                        )
                                     }
-                                ) { Text("Read aloud") }
+                                    TextButton(
+                                        enabled = voiceCanRead && voiceOutput != SpeechOutputState.Initializing,
+                                        onClick = {
+                                            val current = assistantViewModel.uiState.value
+                                            if (voiceCanInteractNow() && current.conversationId == uiState.conversationId &&
+                                                current.messages.any { it.id == message.id && it.content == message.content }) {
+                                                voice.readAloud(message.content)
+                                            }
+                                        }
+                                    ) { Text("Read aloud", style = MaterialTheme.typography.labelMedium) }
+                                }
                             }
                         }
                     }
@@ -590,19 +601,6 @@ fun AssistantScreen(
             // MESSAGE COMPOSER
             // =================================
 
-            TextButton(
-                enabled = voiceEnabled,
-                onClick = {
-                    if (voiceCanInteractNow()) {
-                        voice.cancelAll()
-                        notificationContext.startActivity(android.content.Intent(
-                            notificationContext,
-                            com.droidmind.assistant.presentation.notification.NotificationSetupActivity::class.java
-                        ))
-                    }
-                }
-            ) { Text("Notification intelligence") }
-
             AssistantVoiceControls(
                 controller = voice,
                 input = voiceInput,
@@ -611,6 +609,15 @@ fun AssistantScreen(
                 enabled = voiceEnabled,
                 canInteractNow = ::voiceCanInteractNow,
                 settings = voiceSettings,
+                onOpenNotifications = {
+                    if (voiceCanInteractNow()) {
+                        voice.cancelAll()
+                        notificationContext.startActivity(android.content.Intent(
+                            notificationContext,
+                            com.droidmind.assistant.presentation.notification.NotificationSetupActivity::class.java
+                        ).putExtra(DroidMindNeutralPalette.EXTRA_DARK_THEME, notificationDarkTheme))
+                    }
+                },
                 onOpenSettings = {
                     if (voiceCanInteractNow()) {
                         voice.setEnabled(false)
@@ -623,36 +630,36 @@ fun AssistantScreen(
                         voice.acceptTranscript(draft, transcript)?.let(assistantViewModel::updateInput)
                     }
                 }
-            )
+            ) { voiceActions ->
+                MessageComposer(
+                    voiceActions = voiceActions,
+                    text = uiState.inputText,
 
-            MessageComposer(
+                    isGenerating = uiState.isGenerating,
 
-                text = uiState.inputText,
+                    isLocked =
+                        uiState.isLoading ||
+                                uiState.isSaving || !assistantForeground,
 
-                isGenerating = uiState.isGenerating,
+                    onTextChange =
+                        assistantViewModel::updateInput,
 
-                isLocked =
-                    uiState.isLoading ||
-                            uiState.isSaving || !assistantForeground,
+                    onSend = {
+                        if (voiceCanInteractNow()) {
+                            voice.cancelAll()
+                            val request = NotificationChatQuery.parse(assistantViewModel.uiState.value.inputText)
+                            if (request != null) {
+                                // Intercept before the ViewModel saves the message or invokes a model.
+                                notificationQuery = request
+                                assistantViewModel.updateInput("")
+                            } else assistantViewModel.sendMessage()
+                        }
+                    },
 
-                onTextChange =
-                    assistantViewModel::updateInput,
-
-                onSend = {
-                    if (voiceCanInteractNow()) {
-                        voice.cancelAll()
-                        val request = NotificationChatQuery.parse(assistantViewModel.uiState.value.inputText)
-                        if (request != null) {
-                            // Intercept before the ViewModel saves the message or invokes a model.
-                            notificationQuery = request
-                            assistantViewModel.updateInput("")
-                        } else assistantViewModel.sendMessage()
-                    }
-                },
-
-                onStop =
-                    assistantViewModel::stopGeneration
-            )
+                    onStop =
+                        assistantViewModel::stopGeneration
+                )
+            }
         }
     }
 
@@ -858,7 +865,7 @@ private fun AssistantHeader(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 10.dp),
+            .padding(horizontal = 8.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         IconButton(
@@ -867,7 +874,7 @@ private fun AssistantHeader(
                 contentDescription = "Open conversation history"
             }
         ) {
-            Canvas(modifier = Modifier.size(24.dp)) {
+            Canvas(modifier = Modifier.size(22.dp)) {
                 val w = size.width
                 val h = size.height
                 val stroke = 2.dp.toPx()
@@ -901,7 +908,7 @@ private fun AssistantHeader(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = "DroidMind AI",
-                style = MaterialTheme.typography.titleLarge,
+                style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp),
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface
             )
@@ -918,6 +925,7 @@ private fun AssistantHeader(
         ) {
             Text(
                 text = "+ New chat",
+                style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Medium
             )
         }
@@ -1082,7 +1090,7 @@ private fun ChatMessageBubble(
         Column(
 
             modifier = Modifier.fillMaxWidth(
-                if (isUser) 0.88f else 0.96f
+                if (isUser) 0.86f else 1f
             ),
 
             horizontalAlignment = if (isUser) {
@@ -1130,6 +1138,7 @@ private fun ChatMessageBubble(
             Surface(
 
                 shape = MaterialTheme.shapes.large,
+                border = if (isUser) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
 
                 color = if (isUser) {
 
@@ -1167,12 +1176,12 @@ private fun ChatMessageBubble(
                             text = message.content,
 
                             modifier = Modifier.padding(
-                                horizontal = 16.dp,
-                                vertical = 14.dp
+                                horizontal = 12.dp,
+                                vertical = 8.dp
                             ),
 
                             style = MaterialTheme
-                                .typography.bodyLarge
+                                .typography.bodyLarge.copy(fontSize = 15.sp)
                         )
                     }
 
@@ -1186,8 +1195,8 @@ private fun ChatMessageBubble(
                         content = message.content,
 
                         modifier = Modifier.padding(
-                            horizontal = 16.dp,
-                            vertical = 14.dp
+                            horizontal = 12.dp,
+                            vertical = 8.dp
                         )
                     )
                 }
@@ -1425,230 +1434,80 @@ private fun MessageComposer(
     isLocked: Boolean,
     onTextChange: (String) -> Unit,
     onSend: () -> Unit,
-    onStop: () -> Unit
+    onStop: () -> Unit,
+    voiceActions: @Composable () -> Unit
 ) {
-
-    val canSend =
-        text.isNotBlank() &&
-                !isGenerating &&
-                !isLocked
-
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        color = MaterialTheme.colorScheme.background
+    val canSend = text.isNotBlank() && !isGenerating && !isLocked
+    val colors = MaterialTheme.colorScheme
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 3.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
-
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(
-                    horizontal = 12.dp,
-                    vertical = 8.dp
-                )
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.large,
+            color = colors.surfaceContainerHigh,
+            border = BorderStroke(1.dp, colors.outlineVariant)
         ) {
-
-            // =================================
-            // COMPACT INPUT CONTAINER
-            // =================================
-
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-
-                shape = MaterialTheme.shapes.extraLarge,
-
-                color = MaterialTheme.colorScheme
-                    .surfaceContainerHigh
-            ) {
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(
-                            horizontal = 8.dp,
-                            vertical = 4.dp
-                        ),
-
-                    verticalAlignment = Alignment.Bottom
-                ) {
-
-                    // =============================
-                    // MULTILINE TEXT INPUT
-                    // =============================
-
-                    TextField(
-                        value = text,
-                        onValueChange = onTextChange,
-                        enabled = !isLocked,
-                        modifier = Modifier.weight(1f),
-
-                        placeholder = {
-
-                            Text(
-                                text = "Ask DroidMind...",
-
-                                style = MaterialTheme
-                                    .typography.bodyMedium,
-
-                                color = MaterialTheme
-                                    .colorScheme.onSurfaceVariant
-                            )
-                        },
-
-                        textStyle = MaterialTheme
-                            .typography.bodyLarge,
-
-                        singleLine = false,
-
-                        minLines = 1,
-
-                        maxLines = 5,
-
-                        keyboardOptions = KeyboardOptions(
-                            imeAction = ImeAction.Send
-                        ),
-
-                        keyboardActions = KeyboardActions(
-                            onSend = {
-                                if (canSend) {
-                                    onSend()
+            Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 3.dp)) {
+                // A full-width draft above the compact controls keeps long text readable.
+                BasicTextField(
+                    value = text,
+                    onValueChange = onTextChange,
+                    enabled = !isLocked,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 40.dp)
+                        .semantics { contentDescription = "Message draft" },
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, color = colors.onSurface),
+                    cursorBrush = SolidColor(colors.primary),
+                    singleLine = false,
+                    minLines = 1,
+                    maxLines = 5,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                    keyboardActions = KeyboardActions(onSend = { if (canSend) onSend() }),
+                    decorationBox = { innerTextField ->
+                        Box(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp), contentAlignment = Alignment.CenterStart) {
+                            if (text.isEmpty()) Text("Ask DroidMind...", style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                            innerTextField()
+                        }
+                    }
+                )
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.End) {
+                    voiceActions()
+                    // Keep the target 48dp even though the visible button is smaller.
+                    Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                        IconButton(
+                            onClick = { if (isGenerating) onStop() else if (canSend) onSend() },
+                            enabled = !isLocked && (isGenerating || canSend),
+                            modifier = Modifier.fillMaxSize().semantics {
+                                contentDescription = if (isGenerating) "Stop generation" else "Send message"
+                            }
+                        ) {
+                            Surface(
+                                modifier = Modifier.size(36.dp),
+                                shape = CircleShape,
+                                color = when {
+                                    isGenerating -> colors.errorContainer
+                                    canSend -> colors.primary
+                                    else -> colors.onSurface.copy(alpha = .12f)
+                                },
+                                contentColor = when {
+                                    isGenerating -> colors.onErrorContainer
+                                    canSend -> colors.onPrimary
+                                    else -> colors.onSurface.copy(alpha = .38f)
+                                }
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    ComposerActionIcon(isGenerating = isGenerating)
                                 }
                             }
-                        ),
-
-                        colors = TextFieldDefaults.colors(
-
-                            focusedContainerColor =
-                                Color.Transparent,
-
-                            unfocusedContainerColor =
-                                Color.Transparent,
-
-                            disabledContainerColor =
-                                Color.Transparent,
-
-                            focusedIndicatorColor =
-                                Color.Transparent,
-
-                            unfocusedIndicatorColor =
-                                Color.Transparent,
-
-                            disabledIndicatorColor =
-                                Color.Transparent,
-
-                            cursorColor = MaterialTheme
-                                .colorScheme.primary
-                        )
-                    )
-
-                    Spacer(
-                        modifier = Modifier.width(4.dp)
-                    )
-
-                    // =============================
-                    // SEND / STOP BUTTON
-                    // =============================
-
-                    FilledIconButton(
-
-                        onClick = {
-                            if (isGenerating) {
-                                onStop()
-                            } else if (canSend) {
-                                onSend()
-                            }
-                        },
-
-                        enabled = !isLocked &&
-                                (isGenerating || canSend),
-
-                        modifier = Modifier
-                            .padding(bottom = 4.dp)
-                            .size(48.dp)
-                            .semantics {
-                                contentDescription =
-                                    if (isGenerating) {
-                                        "Stop generation"
-                                    } else {
-                                        "Send message"
-                                    }
-                            },
-
-                        shape = CircleShape,
-
-                        colors =
-                            IconButtonDefaults
-                                .filledIconButtonColors(
-
-                                    containerColor =
-                                        if (isGenerating) {
-
-                                            MaterialTheme
-                                                .colorScheme
-                                                .errorContainer
-
-                                        } else {
-
-                                            MaterialTheme
-                                                .colorScheme
-                                                .primary
-                                        },
-
-                                    contentColor =
-                                        if (isGenerating) {
-
-                                            MaterialTheme
-                                                .colorScheme
-                                                .onErrorContainer
-
-                                        } else {
-
-                                            MaterialTheme
-                                                .colorScheme
-                                                .onPrimary
-                                        },
-
-                                    disabledContainerColor =
-                                        MaterialTheme
-                                            .colorScheme
-                                            .onSurface
-                                            .copy(alpha = 0.12f),
-
-                                    disabledContentColor =
-                                        MaterialTheme
-                                            .colorScheme
-                                            .onSurface
-                                            .copy(alpha = 0.38f)
-                                )
-                    ) {
-
-                        ComposerActionIcon(
-                            isGenerating = isGenerating
-                        )
+                        }
                     }
                 }
             }
-
-            Spacer(
-                modifier = Modifier.height(8.dp)
-            )
-
-            // =================================
-            // AI DISCLAIMER
-            // =================================
-
-            Text(
-                text = "AI can make mistakes.",
-
-                modifier = Modifier.fillMaxWidth(),
-
-                style = MaterialTheme.typography.labelSmall,
-
-                color = MaterialTheme
-                    .colorScheme.onSurfaceVariant,
-
-                textAlign = TextAlign.Center
-            )
         }
+        Text("AI can make mistakes.", Modifier.fillMaxWidth(),
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+            color = colors.onSurfaceVariant, textAlign = TextAlign.Center)
     }
 }
 

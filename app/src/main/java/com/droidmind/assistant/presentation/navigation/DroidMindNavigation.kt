@@ -79,7 +79,7 @@ fun DroidMindNavigation(
                         MaterialTheme.colorScheme.outlineVariant
                 )
 
-                NavigationBar(
+                com.droidmind.assistant.presentation.navigation.DroidMindFloatingNavigationBar(
 
                     containerColor =
                         MaterialTheme.colorScheme.surface,

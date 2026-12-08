@@ -3,6 +3,7 @@ package com.droidmind.assistant.presentation.assistant.voice
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -22,6 +23,7 @@ import com.droidmind.assistant.core.voice.SpeechOutputState
 import kotlin.math.abs
 import kotlin.math.sin
 
+/** Owns permission launcher and transient voice UI while the composer hosts inline actions. */
 @Composable
 internal fun AssistantVoiceControls(
     controller: AssistantVoiceController,
@@ -32,10 +34,13 @@ internal fun AssistantVoiceControls(
     canInteractNow: () -> Boolean,
     onAcceptTranscript: (String) -> Unit,
     settings: VoiceSettingsState,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    onOpenNotifications: () -> Unit,
+    composer: @Composable (actions: @Composable () -> Unit) -> Unit
 ) {
     val context = LocalContext.current
     var requestingPermission by remember { mutableStateOf(false) }
+    var toolsExpanded by remember { mutableStateOf(false) }
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
@@ -46,92 +51,118 @@ internal fun AssistantVoiceControls(
     val processing = input is SpeechInputState.Processing
     val reviewing = input is SpeechInputState.Result
     val playing = output == SpeechOutputState.Speaking || output == SpeechOutputState.Initializing
+    val active = listening || processing || reviewing || playing
+    val toolsEnabled = enabled && !requestingPermission && !active
+    LaunchedEffect(toolsEnabled) { if (!toolsEnabled) toolsExpanded = false }
+    val hasDetails = active || input is SpeechInputState.Error || output is SpeechOutputState.Error ||
+        notice != null || settings.busy || settings.error != null
 
-    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(
-                enabled = enabled && settings.value != null && !settings.busy && !processing && !reviewing && !requestingPermission,
-                onClick = {
-                    if (canInteractNow()) {
-                        if (listening) controller.finishListening()
-                        else if (MicrophonePermission.isGranted(context)) controller.startListening()
-                        else if (!requestingPermission) {
-                            requestingPermission = true
-                            permissionLauncher.launch(MicrophonePermission.NAME)
-                        }
-                    }
-                },
-                modifier = Modifier.semantics {
-                    contentDescription = if (listening) "Finish voice recording" else "Start voice input"
+    // The voice panel appears only when there is an interaction or a status to show.
+    if (hasDetails) {
+        Surface(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
+            shape = MaterialTheme.shapes.medium,
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        ) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                if (active) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(when {
+                        listening -> "Listening…"
+                        processing -> "Transcribing…"
+                        reviewing -> "Review voice input"
+                        else -> "Speaking…"
+                    }, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
+                    if (listening || processing || reviewing) TextButton(onClick = controller::discardTranscript) { Text("Discard") }
+                    if (playing) TextButton(onClick = controller::stopPlayback) { Text("Stop audio") }
                 }
-            ) { MicrophoneGlyph(listening) }
-            Text(
-                text = when {
-                    listening -> "Listening..."
-                    processing -> "Transcribing..."
-                    reviewing -> "Review voice input"
-                    else -> "Voice input"
-                },
-                modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.labelLarge
-            )
-            if (!listening && !processing && !reviewing && !playing) {
-                TextButton(enabled = enabled && !requestingPermission && !settings.busy, onClick = {
-                    if (canInteractNow()) onOpenSettings()
-                }) { Text("Voice settings") }
-            }
-            if (listening || processing || reviewing) {
-                TextButton(onClick = controller::discardTranscript) { Text("Discard") }
-            }
-            if (playing) {
-                TextButton(onClick = controller::stopPlayback) { Text("Stop audio") }
-            }
-        }
-        when (input) {
-            is SpeechInputState.Listening -> {
-                VoiceWaveform(input.rms)
-                if (input.partial.isNotBlank()) Text(input.partial, maxLines = 4)
-                Text("Tap the microphone again to finish.", style = MaterialTheme.typography.labelSmall)
-            }
-            is SpeechInputState.Processing -> {
-                LinearProgressIndicator(Modifier.fillMaxWidth())
-                if (input.partial.isNotBlank()) Text(input.partial, maxLines = 4)
-            }
-            is SpeechInputState.Result -> {
-                Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(input.transcript, Modifier.heightIn(max = 144.dp).verticalScroll(rememberScrollState()))
+                when (input) {
+                    is SpeechInputState.Listening -> {
+                        VoiceWaveform(input.rms)
+                        if (input.partial.isNotBlank()) Text(input.partial, maxLines = 4)
+                        Text("Tap the microphone again to finish.", style = MaterialTheme.typography.labelSmall)
+                    }
+                    is SpeechInputState.Processing -> {
+                        LinearProgressIndicator(Modifier.fillMaxWidth())
+                        if (input.partial.isNotBlank()) Text(input.partial, maxLines = 4)
+                    }
+                    is SpeechInputState.Result -> {
+                        Text(input.transcript, Modifier.heightIn(max = 128.dp).verticalScroll(rememberScrollState()))
                         Text("Add to your draft, edit it, then press Send.", style = MaterialTheme.typography.labelSmall)
-                        Button(enabled = enabled, onClick = {
-                            if (canInteractNow()) onAcceptTranscript(input.transcript)
-                        }) { Text("Use transcript") }
+                        Button(enabled = enabled, onClick = { if (canInteractNow()) onAcceptTranscript(input.transcript) }) { Text("Use transcript") }
                     }
+                    is SpeechInputState.Error -> Text(input.message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    else -> Unit
+                }
+                if (output is SpeechOutputState.Error) Text(output.message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                notice?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                if (settings.busy) Text("Loading or saving voice preferences…", style = MaterialTheme.typography.labelSmall)
+                settings.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            }
+        }
+    }
+    // Keep the online-service disclosure visible before recording, but outside a large idle card.
+    if (enabled && input == SpeechInputState.Idle && !playing) {
+        Text(
+            if (settings.value?.recognitionMode == com.droidmind.assistant.core.voice.RecognitionMode.ON_DEVICE_ONLY)
+                "On-device input. Read aloud may use online services."
+            else "System speech services may process audio or text online.",
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+    composer {
+        Box {
+            TextButton(
+                enabled = toolsEnabled,
+                onClick = { if (canInteractNow()) toolsExpanded = true },
+                contentPadding = PaddingValues(horizontal = 6.dp),
+                modifier = Modifier.semantics { contentDescription = "Assistant tools menu" }
+            ) {
+                Text("Tools", style = MaterialTheme.typography.labelMedium)
+                Spacer(Modifier.width(3.dp))
+                val color = LocalContentColor.current
+                Canvas(Modifier.size(12.dp)) {
+                    drawLine(color, Offset(size.width * .2f, size.height * .4f), Offset(size.width * .5f, size.height * .65f), 1.5.dp.toPx(), StrokeCap.Round)
+                    drawLine(color, Offset(size.width * .5f, size.height * .65f), Offset(size.width * .8f, size.height * .4f), 1.5.dp.toPx(), StrokeCap.Round)
                 }
             }
-            is SpeechInputState.Error -> Text(input.message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-            else -> Unit
+            DropdownMenu(expanded = toolsExpanded && toolsEnabled, onDismissRequest = { toolsExpanded = false }) {
+                DropdownMenuItem(
+                    text = { Text("Voice settings") },
+                    enabled = !settings.busy,
+                    onClick = { toolsExpanded = false; if (canInteractNow()) onOpenSettings() }
+                )
+                DropdownMenuItem(
+                    text = { Text("Notification settings") },
+                    onClick = { toolsExpanded = false; if (canInteractNow()) onOpenNotifications() }
+                )
+            }
         }
-        if (output is SpeechOutputState.Error) {
-            Text(output.message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-        }
-        notice?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-        if (settings.busy) Text("Loading or saving voice preferences…", style = MaterialTheme.typography.labelSmall)
-        settings.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-        if (enabled && input == SpeechInputState.Idle && !playing) {
-            Text(
-                if (settings.value?.recognitionMode == com.droidmind.assistant.core.voice.RecognitionMode.ON_DEVICE_ONLY)
-                    "On-device recognition only. Read aloud may still use an online voice."
-                else "System speech services may process audio or text online.",
-                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
+        IconButton(
+            enabled = enabled && settings.value != null && !settings.busy && !processing && !reviewing && !requestingPermission,
+            onClick = {
+                if (canInteractNow()) {
+                    if (listening) controller.finishListening()
+                    else if (MicrophonePermission.isGranted(context)) controller.startListening()
+                    else if (!requestingPermission) {
+                        requestingPermission = true
+                        permissionLauncher.launch(MicrophonePermission.NAME)
+                    }
+                }
+            },
+            modifier = Modifier.size(48.dp).semantics {
+                contentDescription = if (listening) "Finish voice recording" else "Start voice input"
+            }
+        ) { MicrophoneGlyph(listening) }
     }
 }
 
 @Composable
 private fun MicrophoneGlyph(listening: Boolean) {
     val color = if (listening) MaterialTheme.colorScheme.error else LocalContentColor.current
-    Canvas(Modifier.size(24.dp)) {
+    Canvas(Modifier.size(21.dp)) {
         val w = size.width
         val h = size.height
         if (listening) {
@@ -150,7 +181,7 @@ private fun MicrophoneGlyph(listening: Boolean) {
 private fun VoiceWaveform(rms: Float) {
     val level = ((rms + 2f) / 14f).coerceIn(0f, 1f)
     val color = MaterialTheme.colorScheme.primary
-    Canvas(Modifier.fillMaxWidth().height(36.dp).semantics { contentDescription = "Microphone audio level" }) {
+    Canvas(Modifier.fillMaxWidth().height(30.dp).semantics { contentDescription = "Microphone audio level" }) {
         val count = 25
         val step = size.width / (count + 1)
         for (i in 0 until count) {

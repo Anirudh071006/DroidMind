@@ -41,7 +41,7 @@ private fun <T> FilterMenu(label: String, choices: List<Pair<T?, String>>, selec
 
 @Composable
 internal fun NotificationDashboardCards(summary: I.Summary) {
-    ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+    OutlinedCard(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(summary.period.label, style = MaterialTheme.typography.labelLarge)
             Text(summary.total.toString(), style = MaterialTheme.typography.displaySmall)
@@ -52,7 +52,7 @@ internal fun NotificationDashboardCards(summary: I.Summary) {
             Text("Category-based estimates only; not actual urgency.", style = MaterialTheme.typography.bodySmall)
         }
     }
-    Card(Modifier.fillMaxWidth()) {
+    OutlinedCard(Modifier.fillMaxWidth(), colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("By application", style = MaterialTheme.typography.titleMedium)
             if (summary.byApp.isEmpty()) Text("No events match these filters.")
@@ -61,7 +61,7 @@ internal fun NotificationDashboardCards(summary: I.Summary) {
             }
         }
     }
-    Card(Modifier.fillMaxWidth()) {
+    OutlinedCard(Modifier.fillMaxWidth(), colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("By Android category", style = MaterialTheme.typography.titleMedium)
             if (summary.byCategory.isEmpty()) Text("No matching categories.")
@@ -70,7 +70,9 @@ internal fun NotificationDashboardCards(summary: I.Summary) {
             }
         }
     }
-    Text(summary.localText(), style = MaterialTheme.typography.bodyMedium)
+    NotificationSettingsGroup("Local summary", "No network request") {
+        Text(summary.localText(), style = MaterialTheme.typography.bodyMedium)
+    }
 }
 
 @Composable
@@ -80,5 +82,6 @@ private fun CountBar(label: String, count: Int, total: Int) {
         Text(count.toString(), style = MaterialTheme.typography.labelLarge)
     }
     LinearProgressIndicator(progress = { if (total == 0) 0f else (count.toFloat() / total).coerceIn(0f, 1f) },
-        modifier = Modifier.fillMaxWidth())
+        modifier = Modifier.fillMaxWidth().height(6.dp),
+        color = MaterialTheme.colorScheme.primary, trackColor = MaterialTheme.colorScheme.surfaceContainerHighest)
 }

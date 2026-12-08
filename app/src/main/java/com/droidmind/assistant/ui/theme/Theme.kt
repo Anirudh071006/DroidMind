@@ -109,7 +109,7 @@ fun DroidMindTheme(
     }
 
     MaterialTheme(
-        colorScheme = colorScheme,
+        colorScheme = com.droidmind.assistant.ui.theme.DroidMindNeutralPalette.forScheme(colorScheme),
         typography = DroidMindTypography,
         shapes = DroidMindShapes,
         content = content

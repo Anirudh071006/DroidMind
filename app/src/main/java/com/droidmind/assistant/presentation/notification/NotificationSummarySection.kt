@@ -6,6 +6,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -60,16 +61,19 @@ internal fun NotificationSummarySection(repository: NotificationCaptureRepositor
         }
     }
     Text("Notification insights", style = MaterialTheme.typography.titleLarge)
-    Text("Category-based estimates only. Not message content or actual urgency. Refresh for a new snapshot.")
-    Intelligence.Period.entries.forEach { option ->
-        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            RadioButton(selected = period == option, enabled = !busy, onClick = { reset(); period = option })
-            Text(option.label)
+    Text("Category-based estimates only. Refresh for a new snapshot.", style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant)
+    NotificationSettingsGroup("Activity filters", "Time range and local criteria") {
+        Intelligence.Period.entries.forEach { option ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                RadioButton(selected = period == option, enabled = !busy, onClick = { reset(); period = option })
+                Text(option.label, style = MaterialTheme.typography.bodyMedium)
+            }
         }
+        NotificationDashboardFilters(selected = captureState.selected, filter = filter, enabled = !busy,
+            onChange = { reset(); filter = it })
     }
-    NotificationDashboardFilters(selected = captureState.selected, filter = filter, enabled = !busy,
-        onChange = { reset(); filter = it })
-    Button(enabled = !busy, onClick = {
+    Button(modifier = Modifier.fillMaxWidth(), enabled = !busy, onClick = {
         reset(); busy = true; val token = revision; val requested = period; val requestedFilter = filter
         job = scope.launch {
             try {
@@ -85,9 +89,11 @@ internal fun NotificationSummarySection(repository: NotificationCaptureRepositor
         val summary = captured.summary
         NotificationDashboardCards(summary)
         if (filter.isUnfiltered) {
-            Text("AI summary is optional. Only aggregate category and priority counts are sent; app names, timestamps and messages stay local.")
-            OutlinedButton(enabled = !busy && summary.total > 0, onClick = { reviewed = captured }) {
-                Text("Review data for Gemini")
+            NotificationSettingsGroup("Optional AI summary", "One-time consent required") {
+                Text("Only aggregate category and priority counts are sent; app names, timestamps and messages stay local.", style = MaterialTheme.typography.bodySmall)
+                OutlinedButton(modifier = Modifier.fillMaxWidth(), enabled = !busy && summary.total > 0, onClick = { reviewed = captured }) {
+                    Text("Review data for Gemini")
+                }
             }
         } else Text("Filtered insights stay local. Reset filters to review an aggregate Gemini summary.")
     }

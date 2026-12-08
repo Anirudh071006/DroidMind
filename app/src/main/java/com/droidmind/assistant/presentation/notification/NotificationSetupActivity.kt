@@ -8,6 +8,9 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.ui.graphics.toArgb
+import androidx.core.view.WindowCompat
+import com.droidmind.assistant.ui.theme.DroidMindNeutralPalette
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -32,8 +35,19 @@ class NotificationSetupActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         setContent {
-            MaterialTheme(colorScheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) {
-                Surface(modifier = Modifier.fillMaxSize()) {
+            val dark = if (intent.hasExtra(DroidMindNeutralPalette.EXTRA_DARK_THEME))
+                intent.getBooleanExtra(DroidMindNeutralPalette.EXTRA_DARK_THEME, false) else isSystemInDarkTheme()
+            val palette = DroidMindNeutralPalette.scheme(dark)
+            SideEffect {
+                window.statusBarColor = palette.background.toArgb()
+                window.navigationBarColor = palette.background.toArgb()
+                WindowCompat.getInsetsController(window, window.decorView).apply {
+                    isAppearanceLightStatusBars = !dark
+                    isAppearanceLightNavigationBars = !dark
+                }
+            }
+            MaterialTheme(colorScheme = palette) {
+                Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     NotificationSetup(repository, onBack = { finish() }, onSettings = {
                         try {
                             startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
@@ -63,29 +77,47 @@ private fun NotificationSetup(repository: NotificationCaptureRepository,
     LaunchedEffect(state.generation, state.ready, state.selected) {
         if (state.ready) selected = state.selected
     }
-    Column(Modifier.fillMaxSize().systemBarsPadding().verticalScroll(rememberScrollState()).padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        TextButton(onClick = onBack) { Text("Back to Assistant") }
-        Text("Notification Intelligence", style = MaterialTheme.typography.headlineSmall)
-        Text("Local metadata setup", style = MaterialTheme.typography.titleMedium)
-        Text("Android notification access is broad. DroidMind stores only app name, category, timestamp and a hashed event ID for apps you select. It does not read message text or import old notifications. Optional Gemini summaries share only reviewed aggregate counts after explicit approval.")
+    Column(Modifier.fillMaxSize().systemBarsPadding()) {
+        Surface(color = MaterialTheme.colorScheme.background) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = onBack) { Text("Back") }
+                Column(Modifier.weight(1f).padding(start = 8.dp)) {
+                    Text("Notifications", style = MaterialTheme.typography.titleLarge)
+                    Text("Intelligence & privacy", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("LOCAL ACTIVITY", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(state.count.toString(), style = MaterialTheme.typography.displaySmall)
+                Text("Stored events", style = MaterialTheme.typography.titleSmall)
+                Text(if (state.ready && state.enabled && state.granted && !state.error) "Capture enabled" else "Capture inactive", style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        NotificationSettingsGroup("Access & privacy", "Android access is separate from capture consent") {
+        Text("Android notification access is broad. DroidMind stores only app name, category, timestamp and a hashed event ID for selected apps. Message text and old notifications are not collected. Optional Gemini summaries share reviewed aggregate counts only after approval.", style = MaterialTheme.typography.bodySmall)
         Text(if (Build.VERSION.SDK_INT < 27) "This setup requires Android 8.1 or later."
              else if (state.granted) "Android access: granted" else "Android access: not granted")
         OutlinedButton(enabled = !busy && Build.VERSION.SDK_INT >= 27, onClick = {
             if (!onSettings()) message = "Notification access settings could not be opened."
         }) { Text("Open Android notification access") }
-        Text("Choose applications", style = MaterialTheme.typography.titleMedium)
+        }
+        NotificationSettingsGroup("Included apps", "Choose which applications may contribute metadata") {
         Policy.supportedApps.forEach { (packageName, label) ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(checked = packageName in selected, enabled = state.ready && !busy,
                     onCheckedChange = { checked ->
                         selected = if (checked) selected + packageName else selected - packageName
                     })
-                Text(label)
+                Text(label, style = MaterialTheme.typography.bodyMedium)
             }
         }
         Text("Capture: ${if (state.enabled) "enabled" else "off"}. Changes apply when you save. Changing selected apps or disabling capture deletes existing metadata.")
-        Button(enabled = state.ready && state.granted && selected.isNotEmpty() && !busy,
+        Button(modifier = Modifier.fillMaxWidth(), enabled = state.ready && state.granted && selected.isNotEmpty() && !busy,
             onClick = {
                 val requested = selected.toSet()
                 busy = true
@@ -96,7 +128,7 @@ private fun NotificationSetup(repository: NotificationCaptureRepository,
                     } finally { busy = false }
                 }
             }) { Text("Enable / save selected apps") }
-        OutlinedButton(enabled = !busy, onClick = {
+        OutlinedButton(modifier = Modifier.fillMaxWidth(), enabled = !busy, onClick = {
             busy = true
             scope.launch {
                 try {
@@ -105,19 +137,26 @@ private fun NotificationSetup(repository: NotificationCaptureRepository,
                 } finally { busy = false }
             }
         }) { Text("Disable capture and clear history") }
-        HorizontalDivider()
-        Text("Stored events: ${state.count}", style = MaterialTheme.typography.titleMedium)
-        Text("Up to 500 events; older than 7 days removed when capture writes or setup refreshes. Notification updates can count as separate events.")
+        }
+        NotificationSettingsGroup("Local storage", "Retention & deletion") {
+        Text("Up to 500 events; older than 7 days removed when capture writes or setup refreshes. Notification updates can count as separate events.", style = MaterialTheme.typography.bodySmall)
+        OutlinedButton(modifier = Modifier.fillMaxWidth(), enabled = !busy, onClick = { confirmClear = true }) { Text("Clear stored metadata") }
+        }
         if (state.ready && state.enabled && state.granted && !state.error && !busy) {
             key(state.generation) { NotificationSummarySection(repository) }
         }
-        HorizontalDivider()
-        state.recent.forEach { row ->
-            Text("${Policy.supportedApps[row.packageName] ?: "Selected app"} · ${row.category} · ${DateFormat.getDateTimeInstance().format(Date(row.postedAt))}")
+        NotificationSettingsGroup("Recent activity", "Metadata only") {
+            if (state.recent.isEmpty()) Text("No stored events.", style = MaterialTheme.typography.bodyMedium)
+            state.recent.forEachIndexed { index, row ->
+                if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Text(Policy.supportedApps[row.packageName] ?: "Selected app", style = MaterialTheme.typography.titleSmall)
+                Text("${row.category} · ${DateFormat.getDateTimeInstance().format(Date(row.postedAt))}", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
-        OutlinedButton(enabled = !busy, onClick = { confirmClear = true }) { Text("Clear stored metadata") }
         if (state.error) Text("Storage unavailable. Capture paused; revoke Android access if you cannot disable it here.", color = MaterialTheme.colorScheme.error)
-        message?.let { Text(it) }
+        message?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+        }
     }
     if (confirmClear) AlertDialog(onDismissRequest = { confirmClear = false },
         title = { Text("Clear history?") },
@@ -129,4 +168,15 @@ private fun NotificationSetup(repository: NotificationCaptureRepository,
             } finally { busy = false } }
         }) { Text("Clear") } },
         dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancel") } })
+}
+
+@Composable
+internal fun NotificationSettingsGroup(title: String, subtitle: String, content: @Composable ColumnScope.() -> Unit) {
+    OutlinedCard(Modifier.fillMaxWidth(), colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            content()
+        }
+    }
 }
