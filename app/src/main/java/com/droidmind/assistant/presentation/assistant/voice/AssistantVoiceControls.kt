@@ -1,5 +1,6 @@
 package com.droidmind.assistant.presentation.assistant.voice
 
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
@@ -52,7 +53,10 @@ internal fun AssistantVoiceControls(
     val reviewing = input is SpeechInputState.Result
     val playing = output == SpeechOutputState.Speaking || output == SpeechOutputState.Initializing
     val active = listening || processing || reviewing || playing
-    val toolsEnabled = enabled && !requestingPermission && !active
+    // Settings navigation is independent of TTS initialization/playback.
+    // Do not interrupt a recording or discard an unreviewed transcript silently.
+    val toolsEnabled = enabled && !requestingPermission && !listening && !processing && !reviewing
+    BackHandler(enabled = toolsExpanded && toolsEnabled) { toolsExpanded = false }
     LaunchedEffect(toolsEnabled) { if (!toolsEnabled) toolsExpanded = false }
     val hasDetails = active || input is SpeechInputState.Error || output is SpeechOutputState.Error ||
         notice != null || settings.busy || settings.error != null
@@ -112,32 +116,56 @@ internal fun AssistantVoiceControls(
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
-    composer {
-        Box {
-            TextButton(
-                enabled = toolsEnabled,
-                onClick = { if (canInteractNow()) toolsExpanded = true },
-                contentPadding = PaddingValues(horizontal = 6.dp),
-                modifier = Modifier.semantics { contentDescription = "Assistant tools menu" }
-            ) {
-                Text("Tools", style = MaterialTheme.typography.labelMedium)
-                Spacer(Modifier.width(3.dp))
-                val color = LocalContentColor.current
-                Canvas(Modifier.size(12.dp)) {
-                    drawLine(color, Offset(size.width * .2f, size.height * .4f), Offset(size.width * .5f, size.height * .65f), 1.5.dp.toPx(), StrokeCap.Round)
-                    drawLine(color, Offset(size.width * .5f, size.height * .65f), Offset(size.width * .8f, size.height * .4f), 1.5.dp.toPx(), StrokeCap.Round)
+    // Expand inside the existing layout instead of a separate popup window.
+    // This avoids popup focus/position problems on some Android devices.
+    if (toolsExpanded && toolsEnabled) {
+        Surface(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            tonalElevation = 2.dp
+        ) {
+            Column(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
+                TextButton(
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        toolsExpanded = false
+                        if (canInteractNow()) onOpenSettings()
+                    }
+                ) {
+                    Text("Voice settings", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                    Text("›", style = MaterialTheme.typography.titleMedium)
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                TextButton(
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        toolsExpanded = false
+                        if (canInteractNow()) onOpenNotifications()
+                    }
+                ) {
+                    Text("Notification settings", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                    Text("›", style = MaterialTheme.typography.titleMedium)
                 }
             }
-            DropdownMenu(expanded = toolsExpanded && toolsEnabled, onDismissRequest = { toolsExpanded = false }) {
-                DropdownMenuItem(
-                    text = { Text("Voice settings") },
-                    enabled = !settings.busy,
-                    onClick = { toolsExpanded = false; if (canInteractNow()) onOpenSettings() }
-                )
-                DropdownMenuItem(
-                    text = { Text("Notification settings") },
-                    onClick = { toolsExpanded = false; if (canInteractNow()) onOpenNotifications() }
-                )
+        }
+    }
+    composer {
+        TextButton(
+            enabled = toolsEnabled,
+            onClick = { toolsExpanded = !toolsExpanded },
+            contentPadding = PaddingValues(horizontal = 6.dp),
+            modifier = Modifier.semantics { contentDescription = "Assistant tools menu" }
+        ) {
+            Text("Tools", style = MaterialTheme.typography.labelMedium)
+            Spacer(Modifier.width(3.dp))
+            val color = LocalContentColor.current
+            Canvas(Modifier.size(12.dp)) {
+                val y1 = if (toolsExpanded) .65f else .4f
+                val y2 = if (toolsExpanded) .4f else .65f
+                drawLine(color, Offset(size.width * .2f, size.height * y1), Offset(size.width * .5f, size.height * y2), 1.5.dp.toPx(), StrokeCap.Round)
+                drawLine(color, Offset(size.width * .5f, size.height * y2), Offset(size.width * .8f, size.height * y1), 1.5.dp.toPx(), StrokeCap.Round)
             }
         }
         IconButton(

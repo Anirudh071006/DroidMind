@@ -25,6 +25,8 @@ import com.droidmind.assistant.presentation.assistant.AssistantScreen
 import com.droidmind.assistant.presentation.assistant.AssistantViewModel
 
 import com.droidmind.assistant.presentation.history.ConversationHistoryViewModel
+
+import com.droidmind.assistant.presentation.routine.RoutineDashboardScreen
 // ============================================
 // MAIN APPLICATION NAVIGATION
 // ============================================
@@ -206,14 +208,12 @@ fun DroidMindNavigation(
 
             // ROUTINES PLACEHOLDER
 
+            // SMART ROUTINES DASHBOARD
+
             composable(
                 route = DroidMindDestination.ROUTINES.route
             ) {
-
-                DestinationPlaceholder(
-                    destination =
-                        DroidMindDestination.ROUTINES
-                )
+                RoutineDashboardScreen()
             }
 
             // SETTINGS PLACEHOLDER

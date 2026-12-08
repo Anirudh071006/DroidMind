@@ -32,7 +32,7 @@ fun DroidMindFloatingNavigationBar(
     content: @Composable RowScope.() -> Unit
 ) {
     val shape = RoundedCornerShape(24.dp)
-    val compact = if (LocalDensity.current.fontScale <= 1.15f) Modifier.heightIn(max = 72.dp) else Modifier
+    val compact = if (LocalDensity.current.fontScale <= 1.15f) Modifier.heightIn(max = 60.dp) else Modifier
     // Consume system insets outside the rounded bar, preserving Scaffold's measured bottom slot.
     Box(modifier.fillMaxWidth().windowInsetsPadding(windowInsets).padding(horizontal = 14.dp, vertical = 6.dp)) {
         NavigationBar(
