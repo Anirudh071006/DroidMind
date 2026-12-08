@@ -37,6 +37,7 @@ internal fun AssistantVoiceControls(
     settings: VoiceSettingsState,
     onOpenSettings: () -> Unit,
     onOpenNotifications: () -> Unit,
+    onOpenMemory: () -> Unit,
     composer: @Composable (actions: @Composable () -> Unit) -> Unit
 ) {
     val context = LocalContext.current
@@ -146,6 +147,14 @@ internal fun AssistantVoiceControls(
                     }
                 ) {
                     Text("Notification settings", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                    Text("›", style = MaterialTheme.typography.titleMedium)
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                TextButton(modifier = Modifier.fillMaxWidth(), onClick = {
+                    toolsExpanded = false
+                    if (canInteractNow()) onOpenMemory()
+                }) {
+                    Text("Personal memory", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                     Text("›", style = MaterialTheme.typography.titleMedium)
                 }
             }
