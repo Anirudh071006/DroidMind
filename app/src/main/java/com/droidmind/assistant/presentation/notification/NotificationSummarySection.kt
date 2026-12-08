@@ -61,9 +61,9 @@ internal fun NotificationSummarySection(repository: NotificationCaptureRepositor
         }
     }
     Text("Notification insights", style = MaterialTheme.typography.titleLarge)
-    Text("Category-based estimates only. Refresh for a new snapshot.", style = MaterialTheme.typography.bodySmall,
+    Text("Refresh for a new snapshot.", style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant)
-    NotificationSettingsGroup("Activity filters", "Time range and local criteria") {
+    NotificationExpandableGroup("Activity filters", "${period.label} · ${if (filter.isUnfiltered) "All selected apps" else "Filters active"}", initiallyExpanded = true) {
         Intelligence.Period.entries.forEach { option ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 RadioButton(selected = period == option, enabled = !busy, onClick = { reset(); period = option })
@@ -89,9 +89,9 @@ internal fun NotificationSummarySection(repository: NotificationCaptureRepositor
         val summary = captured.summary
         NotificationDashboardCards(summary)
         if (filter.isUnfiltered) {
-            NotificationSettingsGroup("Optional AI summary", "One-time consent required") {
+            NotificationSettingsGroup("Gemini summary", "One-time consent required") {
                 Text("Only aggregate category and priority counts are sent; app names, timestamps and messages stay local.", style = MaterialTheme.typography.bodySmall)
-                OutlinedButton(modifier = Modifier.fillMaxWidth(), enabled = !busy && summary.total > 0, onClick = { reviewed = captured }) {
+                FilledTonalButton(modifier = Modifier.fillMaxWidth(), enabled = !busy && summary.total > 0, onClick = { reviewed = captured }) {
                     Text("Review data for Gemini")
                 }
             }
@@ -102,7 +102,9 @@ internal fun NotificationSummarySection(repository: NotificationCaptureRepositor
         TextButton(onClick = { reset() }) { Text("Cancel") }
     }
     error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-    result?.let { Text("AI summary (may be inaccurate)", style = MaterialTheme.typography.titleMedium); Text(it) }
+    result?.let { text ->
+        NotificationSettingsGroup("AI summary", "May be inaccurate") { Text(text, style = MaterialTheme.typography.bodyMedium) }
+    }
     reviewed?.let { approvedSnapshot ->
         AlertDialog(onDismissRequest = { reviewed = null },
             title = { Text("Share aggregate counts with Gemini?") },

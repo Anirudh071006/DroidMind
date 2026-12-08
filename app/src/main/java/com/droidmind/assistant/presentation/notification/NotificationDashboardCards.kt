@@ -12,8 +12,7 @@ import com.droidmind.assistant.core.notification.NotificationIntelligence as I
 
 @Composable
 internal fun NotificationDashboardFilters(selected: Set<String>, filter: Filter, enabled: Boolean,
-                                           onChange: (Filter) -> Unit) {
-    Text("Local filters", style = MaterialTheme.typography.titleMedium)
+                                          onChange: (Filter) -> Unit) {
     val apps = listOf(null to "All selected apps") + Policy.supportedApps.filterKeys { it in selected }.toList()
     FilterMenu("App", apps, filter.packageName, enabled) { onChange(filter.copy(packageName = it)) }
     FilterMenu("Category", listOf(null to "All categories") + Filter.categories.map { it to it },
@@ -28,8 +27,15 @@ private fun <T> FilterMenu(label: String, choices: List<Pair<T?, String>>, selec
                            onSelect: (T?) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxWidth()) {
-        OutlinedButton(enabled = enabled, modifier = Modifier.fillMaxWidth(), onClick = { expanded = true }) {
-            Text("$label: ${choices.firstOrNull { it.first == selected }?.second ?: "Unavailable"}")
+        Surface(onClick = { expanded = true }, enabled = enabled, modifier = Modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceVariant) {
+            Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(choices.firstOrNull { it.first == selected }?.second ?: "Unavailable", style = MaterialTheme.typography.bodyMedium)
+                }
+                NotificationChevron(expanded = expanded)
+            }
         }
         DropdownMenu(expanded = expanded && enabled, onDismissRequest = { expanded = false }) {
             choices.forEach { (value, name) ->
@@ -41,18 +47,18 @@ private fun <T> FilterMenu(label: String, choices: List<Pair<T?, String>>, selec
 
 @Composable
 internal fun NotificationDashboardCards(summary: I.Summary) {
-    OutlinedCard(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
+    Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(summary.period.label, style = MaterialTheme.typography.labelLarge)
             Text(summary.total.toString(), style = MaterialTheme.typography.displaySmall)
-            Text("Stored events in this snapshot", style = MaterialTheme.typography.bodyMedium)
+            Text("Events in snapshot", style = MaterialTheme.typography.bodyMedium)
             I.Priority.entries.forEach { priority ->
                 CountBar(priority.label, summary.byPriority.getValue(priority), summary.total)
             }
             Text("Category-based estimates only; not actual urgency.", style = MaterialTheme.typography.bodySmall)
         }
     }
-    OutlinedCard(Modifier.fillMaxWidth(), colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("By application", style = MaterialTheme.typography.titleMedium)
             if (summary.byApp.isEmpty()) Text("No events match these filters.")
@@ -61,9 +67,9 @@ internal fun NotificationDashboardCards(summary: I.Summary) {
             }
         }
     }
-    OutlinedCard(Modifier.fillMaxWidth(), colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("By Android category", style = MaterialTheme.typography.titleMedium)
+            Text("By category", style = MaterialTheme.typography.titleMedium)
             if (summary.byCategory.isEmpty()) Text("No matching categories.")
             summary.byCategory.entries.sortedByDescending { it.value }.forEach { (category, count) ->
                 CountBar(category, count, summary.total)

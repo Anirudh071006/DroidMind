@@ -38,11 +38,13 @@ internal fun AssistantVoiceControls(
     onOpenSettings: () -> Unit,
     onOpenNotifications: () -> Unit,
     onOpenMemory: () -> Unit,
-    composer: @Composable (actions: @Composable () -> Unit) -> Unit
+    composer: @Composable (toolsAction: @Composable () -> Unit, microphoneAction: @Composable () -> Unit) -> Unit
 ) {
     val context = LocalContext.current
     var requestingPermission by remember { mutableStateOf(false) }
     var toolsExpanded by remember { mutableStateOf(false) }
+    var showSpeechDisclosure by remember { mutableStateOf(false) }
+    var speechDisclosureAccepted by remember(settings.value?.recognitionMode) { mutableStateOf(false) }
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
@@ -60,7 +62,7 @@ internal fun AssistantVoiceControls(
     BackHandler(enabled = toolsExpanded && toolsEnabled) { toolsExpanded = false }
     LaunchedEffect(toolsEnabled) { if (!toolsEnabled) toolsExpanded = false }
     val hasDetails = active || input is SpeechInputState.Error || output is SpeechOutputState.Error ||
-        notice != null || settings.busy || settings.error != null
+            notice != null || settings.busy || settings.error != null
 
     // The voice panel appears only when there is an interaction or a status to show.
     if (hasDetails) {
@@ -85,7 +87,7 @@ internal fun AssistantVoiceControls(
                     is SpeechInputState.Listening -> {
                         VoiceWaveform(input.rms)
                         if (input.partial.isNotBlank()) Text(input.partial, maxLines = 4)
-                        Text("Tap the microphone again to finish.", style = MaterialTheme.typography.labelSmall)
+                        Text("Tap mic to finish.", style = MaterialTheme.typography.labelSmall)
                     }
                     is SpeechInputState.Processing -> {
                         LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -93,7 +95,7 @@ internal fun AssistantVoiceControls(
                     }
                     is SpeechInputState.Result -> {
                         Text(input.transcript, Modifier.heightIn(max = 128.dp).verticalScroll(rememberScrollState()))
-                        Text("Add to your draft, edit it, then press Send.", style = MaterialTheme.typography.labelSmall)
+                        Text("Review before sending.", style = MaterialTheme.typography.labelSmall)
                         Button(enabled = enabled, onClick = { if (canInteractNow()) onAcceptTranscript(input.transcript) }) { Text("Use transcript") }
                     }
                     is SpeechInputState.Error -> Text(input.message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
@@ -106,15 +108,40 @@ internal fun AssistantVoiceControls(
             }
         }
     }
-    // Keep the online-service disclosure visible before recording, but outside a large idle card.
-    if (enabled && input == SpeechInputState.Idle && !playing) {
-        Text(
-            if (settings.value?.recognitionMode == com.droidmind.assistant.core.voice.RecognitionMode.ON_DEVICE_ONLY)
-                "On-device input. Read aloud may use online services."
-            else "System speech services may process audio or text online.",
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+    // Keep the idle composer clean. Explain speech processing before microphone use.
+    val speechDisclosure = if (settings.value?.recognitionMode ==
+        com.droidmind.assistant.core.voice.RecognitionMode.ON_DEVICE_ONLY) {
+        "Voice input uses on-device recognition only. Read aloud may use online speech services."
+    } else {
+        "Android speech services may process audio or text online."
+    }
+    fun startVoiceInput() {
+        if (!canInteractNow() || !enabled || settings.value == null || settings.busy ||
+            processing || reviewing || requestingPermission) return
+        if (MicrophonePermission.isGranted(context)) controller.startListening()
+        else {
+            requestingPermission = true
+            permissionLauncher.launch(MicrophonePermission.NAME)
+        }
+    }
+    LaunchedEffect(enabled) { if (!enabled) showSpeechDisclosure = false }
+    if (showSpeechDisclosure && enabled) {
+        AlertDialog(
+            onDismissRequest = { showSpeechDisclosure = false },
+            title = { Text("Voice input") },
+            text = { Text(speechDisclosure) },
+            confirmButton = {
+                TextButton(onClick = {
+                    showSpeechDisclosure = false
+                    if (canInteractNow()) {
+                        speechDisclosureAccepted = true
+                        startVoiceInput()
+                    }
+                }) { Text("Continue") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSpeechDisclosure = false }) { Text("Cancel") }
+            }
         )
     }
     // Expand inside the existing layout instead of a separate popup window.
@@ -157,43 +184,49 @@ internal fun AssistantVoiceControls(
                     Text("Personal memory", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                     Text("›", style = MaterialTheme.typography.titleMedium)
                 }
+                Text(speechDisclosure, Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
-    composer {
-        TextButton(
-            enabled = toolsEnabled,
-            onClick = { toolsExpanded = !toolsExpanded },
-            contentPadding = PaddingValues(horizontal = 6.dp),
-            modifier = Modifier.semantics { contentDescription = "Assistant tools menu" }
-        ) {
-            Text("Tools", style = MaterialTheme.typography.labelMedium)
-            Spacer(Modifier.width(3.dp))
-            val color = LocalContentColor.current
-            Canvas(Modifier.size(12.dp)) {
-                val y1 = if (toolsExpanded) .65f else .4f
-                val y2 = if (toolsExpanded) .4f else .65f
-                drawLine(color, Offset(size.width * .2f, size.height * y1), Offset(size.width * .5f, size.height * y2), 1.5.dp.toPx(), StrokeCap.Round)
-                drawLine(color, Offset(size.width * .5f, size.height * y2), Offset(size.width * .8f, size.height * y1), 1.5.dp.toPx(), StrokeCap.Round)
-            }
-        }
-        IconButton(
-            enabled = enabled && settings.value != null && !settings.busy && !processing && !reviewing && !requestingPermission,
-            onClick = {
-                if (canInteractNow()) {
-                    if (listening) controller.finishListening()
-                    else if (MicrophonePermission.isGranted(context)) controller.startListening()
-                    else if (!requestingPermission) {
-                        requestingPermission = true
-                        permissionLauncher.launch(MicrophonePermission.NAME)
-                    }
+    composer(
+        {
+            IconButton(
+                enabled = toolsEnabled,
+                onClick = { toolsExpanded = !toolsExpanded },
+                modifier = Modifier.size(48.dp).semantics {
+                    contentDescription = if (toolsExpanded) "Close assistant tools" else "Assistant tools menu"
                 }
-            },
-            modifier = Modifier.size(48.dp).semantics {
-                contentDescription = if (listening) "Finish voice recording" else "Start voice input"
+            ) {
+                val color = LocalContentColor.current
+                Canvas(Modifier.size(22.dp)) {
+                    val stroke = 1.8.dp.toPx()
+                    drawLine(color, Offset(size.width * .2f, size.height * .5f),
+                        Offset(size.width * .8f, size.height * .5f), stroke, StrokeCap.Round)
+                    if (!toolsExpanded) drawLine(color, Offset(size.width * .5f, size.height * .2f),
+                        Offset(size.width * .5f, size.height * .8f), stroke, StrokeCap.Round)
+                }
             }
-        ) { MicrophoneGlyph(listening) }
-    }
+        },
+        {
+            IconButton(
+                enabled = enabled && settings.value != null && !settings.busy && !processing && !reviewing && !requestingPermission,
+                onClick = {
+                    if (canInteractNow()) {
+                        if (listening) controller.finishListening()
+                        else if (!speechDisclosureAccepted) {
+                            toolsExpanded = false
+                            showSpeechDisclosure = true
+                        } else startVoiceInput()
+                    }
+                },
+                modifier = Modifier.size(48.dp).semantics {
+                    contentDescription = if (listening) "Finish voice recording" else "Start voice input"
+                }
+            ) { MicrophoneGlyph(listening) }
+        }
+    )
 }
 
 @Composable

@@ -19,7 +19,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.unit.sp
-import androidx.compose.foundation.BorderStroke
 import com.droidmind.assistant.ui.theme.DroidMindNeutralPalette
 import androidx.compose.ui.platform.LocalContext
 import com.droidmind.assistant.core.voice.SpeechInputState
@@ -36,6 +35,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -48,7 +50,6 @@ import com.droidmind.assistant.domain.model.ChatMessage
 import com.droidmind.assistant.domain.model.MessageRole
 import com.droidmind.assistant.presentation.home.HomeOrb
 import com.droidmind.assistant.presentation.home.AssistantOrbState
-import com.droidmind.assistant.presentation.navigation.NavigationIcons
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.shape.CircleShape
@@ -72,7 +73,8 @@ import kotlinx.coroutines.launch
 @Composable
 fun AssistantScreen(
     assistantViewModel: AssistantViewModel,
-    historyViewModel: ConversationHistoryViewModel
+    historyViewModel: ConversationHistoryViewModel,
+    bottomNavigationClearance: Dp = 0.dp
 ) {
 
     val uiState by assistantViewModel.uiState
@@ -150,8 +152,8 @@ fun AssistantScreen(
             foreground = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED),
             busy = current.isBusy || current.isAgentRequest,
             overlayOpen = drawerState.currentValue != DrawerValue.Closed ||
-                drawerState.targetValue != DrawerValue.Closed || showNewChatDialog ||
-                pendingConversationId != null || showVoiceSettings || notificationQuery != null || memoryRequest != null || current.conversationSwitchError != null
+                    drawerState.targetValue != DrawerValue.Closed || showNewChatDialog ||
+                    pendingConversationId != null || showVoiceSettings || notificationQuery != null || memoryRequest != null || current.conversationSwitchError != null
         )
     }
 
@@ -159,13 +161,13 @@ fun AssistantScreen(
         foreground = assistantForeground,
         busy = uiState.isBusy || uiState.isAgentRequest,
         overlayOpen = drawerState.currentValue != DrawerValue.Closed ||
-            drawerState.targetValue != DrawerValue.Closed || showNewChatDialog ||
-            pendingConversationId != null || showVoiceSettings || notificationQuery != null || memoryRequest != null || uiState.conversationSwitchError != null
+                drawerState.targetValue != DrawerValue.Closed || showNewChatDialog ||
+                pendingConversationId != null || showVoiceSettings || notificationQuery != null || memoryRequest != null || uiState.conversationSwitchError != null
     )
     SideEffect { voice.setEnabled(voiceEnabled) }
     LaunchedEffect(uiState.conversationId) { voice.cancelAll(); notificationQuery = null; memoryRequest = null }
     val voiceCanRead = voiceEnabled && voiceSettings.value != null && !voiceSettings.busy && voiceInput !is SpeechInputState.Listening &&
-        voiceInput !is SpeechInputState.Processing && voiceInput !is SpeechInputState.Result
+            voiceInput !is SpeechInputState.Processing && voiceInput !is SpeechInputState.Result
     // ========================================
     // NEW CONVERSATION ACTION
     // ========================================
@@ -215,6 +217,7 @@ fun AssistantScreen(
             val hasStatusItem =
                 uiState.isGenerating ||
                         uiState.isSaving ||
+                        uiState.isAgentRequest ||
                         uiState.errorMessage != null ||
                         uiState.isStopped
 
@@ -363,11 +366,6 @@ fun AssistantScreen(
             )
 
 
-            HorizontalDivider(
-                color =
-                    MaterialTheme.colorScheme.outlineVariant
-            )
-
             LazyColumn(
                 state = listState,
 
@@ -389,7 +387,7 @@ fun AssistantScreen(
                     item(key = "restore-status") {
 
                         PersistenceIndicator(
-                            text = "Restoring conversation..."
+                            text = "Restoring…"
                         )
                     }
 
@@ -404,8 +402,7 @@ fun AssistantScreen(
                         item(key = "welcome") {
 
                             AssistantWelcomeSection(
-                                onSuggestionClick =
-                                    assistantViewModel::selectSuggestion
+                                modifier = Modifier.fillParentMaxHeight(0.92f)
                             )
                         }
                     }
@@ -440,37 +437,24 @@ fun AssistantScreen(
 
                             if (isAssistant) {
 
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Box(Modifier.weight(1f)) {
-                                        ResponseActionBar(
-
-                                            content = AgentChatPolicy.displayText(message.content),
-
-                                            canRegenerate =
-                                                canRegenerate,
-
-                                            onRegenerate = {
-                                                voice.cancelAll()
-                                                assistantViewModel.regenerateLastResponse()
-                                            },
-
-                                            modifier = Modifier
-                                        )
-                                    }
-                                    TextButton(
-                                        enabled = voiceCanRead && voiceOutput != SpeechOutputState.Initializing,
-                                        onClick = {
-                                            val current = assistantViewModel.uiState.value
-                                            if (voiceCanInteractNow() && current.conversationId == uiState.conversationId &&
-                                                current.messages.any { it.id == message.id && it.content == message.content }) {
-                                                voice.readAloud(AgentChatPolicy.displayText(message.content))
-                                            }
+                                ResponseActionBar(
+                                    content = AgentChatPolicy.displayText(message.content),
+                                    canRegenerate = canRegenerate,
+                                    onRegenerate = {
+                                        voice.cancelAll()
+                                        assistantViewModel.regenerateLastResponse()
+                                    },
+                                    canReadAloud = voiceCanRead &&
+                                            voiceOutput != SpeechOutputState.Initializing,
+                                    onReadAloud = {
+                                        val current = assistantViewModel.uiState.value
+                                        if (voiceCanInteractNow() &&
+                                            current.conversationId == uiState.conversationId &&
+                                            current.messages.any { it.id == message.id && it.content == message.content }) {
+                                            voice.readAloud(AgentChatPolicy.displayText(message.content))
                                         }
-                                    ) { Text("Read aloud", style = MaterialTheme.typography.labelMedium) }
-                                }
+                                    }
+                                )
                             }
                         }
                     }
@@ -511,7 +495,7 @@ fun AssistantScreen(
                                 }
 
                                 PersistenceIndicator(
-                                    text = "Saving conversation..."
+                                    text = "Saving…"
                                 )
                             }
                         }
@@ -535,7 +519,7 @@ fun AssistantScreen(
                                         }
                                     )
                                 } else {
-                                    PersistenceIndicator("Preparing or processing action...")
+                                    PersistenceIndicator("Processing action…")
                                 }
                             }
                         }
@@ -640,9 +624,10 @@ fun AssistantScreen(
                         voice.acceptTranscript(draft, transcript)?.let(assistantViewModel::updateInput)
                     }
                 }
-            ) { voiceActions ->
+            ) { toolsAction, microphoneAction ->
                 MessageComposer(
-                    voiceActions = voiceActions,
+                    toolsAction = toolsAction,
+                    microphoneAction = microphoneAction,
                     text = uiState.inputText,
 
                     isGenerating = uiState.isGenerating,
@@ -675,6 +660,10 @@ fun AssistantScreen(
                         assistantViewModel::stopGeneration
                 )
             }
+
+            // Only the fixed composer reserves room for the floating navigation.
+            // The NavHost and history drawer retain their full-height bounds.
+            Spacer(Modifier.height(bottomNavigationClearance))
         }
     }
 
@@ -759,111 +748,110 @@ fun AssistantScreen(
                 }
             }
         )
+    }
 
 // ============================================
 // SWITCH CONVERSATION CONFIRMATION
 // ============================================
 
-        pendingConversationId?.let { conversationId ->
+    pendingConversationId?.let { conversationId ->
 
-            AlertDialog(
+        AlertDialog(
 
-                onDismissRequest = {
+            onDismissRequest = {
 
-                    pendingConversationId = null
-                },
+                pendingConversationId = null
+            },
 
-                title = {
+            title = {
 
-                    Text("Switch conversation?")
-                },
+                Text("Switch conversation?")
+            },
 
-                text = {
+            text = {
 
-                    Text(
-                        "Your saved messages will remain available. " +
-                                "Unsent drafts and pending unsaved " +
-                                "responses will be discarded."
-                    )
-                },
+                Text(
+                    "Your saved messages will remain available. " +
+                            "Unsent drafts and pending unsaved " +
+                            "responses will be discarded."
+                )
+            },
 
-                confirmButton = {
+            confirmButton = {
 
-                    TextButton(
+                TextButton(
 
-                        enabled = !uiState.isBusy,
+                    enabled = !uiState.isBusy,
 
-                        onClick = {
+                    onClick = {
 
-                            assistantViewModel.openConversation(
-                                conversationId
-                            )
+                        assistantViewModel.openConversation(
+                            conversationId
+                        )
 
-                            pendingConversationId = null
-                        }
-                    ) {
-
-                        Text("Switch")
+                        pendingConversationId = null
                     }
-                },
+                ) {
 
-                dismissButton = {
-
-                    TextButton(
-
-                        onClick = {
-
-                            pendingConversationId = null
-                        }
-                    ) {
-
-                        Text("Cancel")
-                    }
+                    Text("Switch")
                 }
-            )
-        }
+            },
+
+            dismissButton = {
+
+                TextButton(
+
+                    onClick = {
+
+                        pendingConversationId = null
+                    }
+                ) {
+
+                    Text("Cancel")
+                }
+            }
+        )
+    }
 
 // ============================================
 // CONVERSATION SWITCH ERROR
 // ============================================
 
-        uiState.conversationSwitchError?.let { message ->
+    uiState.conversationSwitchError?.let { message ->
 
-            AlertDialog(
+        AlertDialog(
 
-                onDismissRequest = {
+            onDismissRequest = {
 
-                    assistantViewModel
-                        .dismissConversationSwitchError()
-                },
+                assistantViewModel
+                    .dismissConversationSwitchError()
+            },
 
-                title = {
+            title = {
 
-                    Text("Conversation action failed")
-                },
+                Text("Conversation action failed")
+            },
 
-                text = {
+            text = {
 
-                    Text(message)
-                },
+                Text(message)
+            },
 
-                confirmButton = {
+            confirmButton = {
 
-                    TextButton(
+                TextButton(
 
-                        onClick = {
+                    onClick = {
 
-                            assistantViewModel
-                                .dismissConversationSwitchError()
-                        }
-                    ) {
-
-                        Text("OK")
+                        assistantViewModel
+                            .dismissConversationSwitchError()
                     }
-                }
-            )
-        }
+                ) {
 
+                    Text("OK")
+                }
+            }
+        )
     }
 }
 
@@ -878,355 +866,116 @@ private fun AssistantHeader(
     onOpenHistory: () -> Unit,
     enabled: Boolean = true
 ) {
-    val iconColor = MaterialTheme.colorScheme.primary
-
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 2.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         IconButton(
             onClick = onOpenHistory,
-            modifier = Modifier.semantics {
-                contentDescription = "Open conversation history"
-            }
+            modifier = Modifier.semantics { contentDescription = "Open conversation history" }
         ) {
-            Canvas(modifier = Modifier.size(22.dp)) {
+            val color = LocalContentColor.current
+            Canvas(Modifier.size(22.dp)) {
+                val stroke = 1.8.dp.toPx()
+                fun line(y: Float, end: Float) {
+                    drawLine(color, Offset(size.width * .12f, size.height * y),
+                        Offset(size.width * end, size.height * y), stroke, StrokeCap.Round)
+                }
+                line(.25f, .88f)
+                line(.50f, .70f)
+                line(.75f, .48f)
+            }
+        }
+        Text(
+            text = "DroidMind",
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        IconButton(
+            onClick = onNewChat,
+            enabled = enabled,
+            modifier = Modifier.semantics { contentDescription = "New chat" }
+        ) {
+            val color = LocalContentColor.current
+            Canvas(Modifier.size(22.dp)) {
                 val w = size.width
                 val h = size.height
-                val stroke = 2.dp.toPx()
-
-                drawLine(
-                    color = iconColor,
-                    start = Offset(w * 0.12f, h * 0.24f),
-                    end = Offset(w * 0.88f, h * 0.24f),
-                    strokeWidth = stroke,
-                    cap = StrokeCap.Round
-                )
-                drawLine(
-                    color = iconColor,
-                    start = Offset(w * 0.12f, h * 0.50f),
-                    end = Offset(w * 0.68f, h * 0.50f),
-                    strokeWidth = stroke,
-                    cap = StrokeCap.Round
-                )
-                drawLine(
-                    color = iconColor,
-                    start = Offset(w * 0.12f, h * 0.76f),
-                    end = Offset(w * 0.46f, h * 0.76f),
-                    strokeWidth = stroke,
-                    cap = StrokeCap.Round
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.width(4.dp))
-
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = "DroidMind AI",
-                style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp),
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Text(
-                text = "Local tools + Gemini",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-
-        TextButton(
-            onClick = onNewChat,
-            enabled = enabled
-        ) {
-            Text(
-                text = "+ New chat",
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Medium
-            )
-        }
-    }
-}
-
-// ============================================
-// WELCOME SECTION
-// ============================================
-
-@Composable
-private fun AssistantWelcomeSection(
-    onSuggestionClick: (String) -> Unit
-) {
-
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-
-        HomeOrb(
-            state = AssistantOrbState.IDLE
-        )
-
-        Text(
-            text = "How can I help you?",
-            style = MaterialTheme.typography.headlineLarge,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onBackground,
-            textAlign = TextAlign.Center
-        )
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        Text(
-            text = "Think smarter. Accomplish more.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center
-        )
-
-        Spacer(modifier = Modifier.height(28.dp))
-
-        Column(
-            modifier = Modifier.fillMaxWidth()
-        ) {
-
-            Text(
-                text = "TRY ASKING",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary
-            )
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            val suggestions = listOf(
-                "Check my battery",
-                "Calculate 125 × 8",
-                "Set a timer for 10 minutes",
-                "Explain Kotlin coroutines"
-            )
-
-            suggestions.forEach { suggestion ->
-
-                SuggestionCard(
-                    text = suggestion,
-                    onClick = {
-                        onSuggestionClick(suggestion)
-                    }
-                )
-
-                Spacer(modifier = Modifier.height(10.dp))
+                val stroke = 1.7.dp.toPx()
+                val outline = Path().apply {
+                    moveTo(w * .82f, h * .55f)
+                    lineTo(w * .82f, h * .86f)
+                    lineTo(w * .14f, h * .86f)
+                    lineTo(w * .14f, h * .18f)
+                    lineTo(w * .48f, h * .18f)
+                }
+                drawPath(outline, color, style = Stroke(stroke, cap = StrokeCap.Round))
+                drawLine(color, Offset(w * .45f, h * .55f), Offset(w * .87f, h * .13f), stroke, StrokeCap.Round)
+                drawLine(color, Offset(w * .45f, h * .55f), Offset(w * .42f, h * .62f), stroke, StrokeCap.Round)
             }
         }
     }
 }
 
-// ============================================
-// SUGGESTION CARD
-// ============================================
-
 @Composable
-private fun SuggestionCard(
-    text: String,
-    onClick: () -> Unit
-) {
-
-    Card(
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
-
-        colors = CardDefaults.cardColors(
-            containerColor =
-                MaterialTheme.colorScheme.surface
-        )
-    ) {
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-
-            Icon(
-                imageVector = NavigationIcons.Assistant,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(20.dp)
-            )
-
-            Spacer(modifier = Modifier.width(12.dp))
-
+private fun AssistantWelcomeSection(modifier: Modifier = Modifier) {
+    Box(modifier = modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            HomeOrb(state = AssistantOrbState.IDLE)
+            Spacer(Modifier.height(8.dp))
             Text(
-                text = text,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.weight(1f)
-            )
-
-            Text(
-                text = "↗",
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.primary
+                text = "How can I help?",
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onBackground,
+                textAlign = TextAlign.Center
             )
         }
     }
 }
-
-// ============================================
-// CHAT MESSAGE BUBBLE
-// ============================================
-
-
-// ============================================
-// CHAT MESSAGE BUBBLE
-// ============================================
 
 @Composable
 private fun ChatMessageBubble(
     message: ChatMessage,
     isStreaming: Boolean = false
 ) {
-
-    val isUser =
-        message.role == MessageRole.USER
-
+    val isUser = message.role == MessageRole.USER
+    val isOutcome = !isUser && AgentChatPolicy.isAgentOutcome(message.content)
+    val colors = MaterialTheme.colorScheme
     Box(
-
         modifier = Modifier.fillMaxWidth(),
-
-        contentAlignment = if (isUser) {
-            Alignment.CenterEnd
-        } else {
-            Alignment.CenterStart
-        }
-
+        contentAlignment = if (isUser) Alignment.CenterEnd else Alignment.CenterStart
     ) {
-
-        Column(
-
-            modifier = Modifier.fillMaxWidth(
-                if (isUser) 0.86f else 1f
-            ),
-
-            horizontalAlignment = if (isUser) {
-                Alignment.End
-            } else {
-                Alignment.Start
-            }
-
+        Surface(
+            modifier = Modifier.widthIn(max = 680.dp)
+                .fillMaxWidth(if (isUser) .86f else 1f)
+                .semantics { contentDescription = if (isUser) "You" else "DroidMind" },
+            shape = MaterialTheme.shapes.large,
+            color = when {
+                isUser -> colors.primaryContainer
+                isOutcome -> colors.surfaceContainerLow
+                else -> Color.Transparent
+            },
+            contentColor = if (isUser) colors.onPrimaryContainer else colors.onSurface
         ) {
-
-            // =================================
-            // MESSAGE AUTHOR
-            // =================================
-
-            Text(
-
-                text = if (isUser) {
-                    "You"
-                } else {
-                    "DroidMind"
-                },
-
-                style = MaterialTheme.typography.labelSmall,
-
-                color = if (isUser) {
-
-                    MaterialTheme
-                        .colorScheme.onSurfaceVariant
-
-                } else {
-
-                    MaterialTheme
-                        .colorScheme.primary
-                }
-            )
-
-            Spacer(
-                modifier = Modifier.height(6.dp)
-            )
-
-            // =================================
-            // MESSAGE CONTENT
-            // =================================
-
-            Surface(
-
-                shape = MaterialTheme.shapes.large,
-                border = if (isUser) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-
-                color = if (isUser) {
-
-                    MaterialTheme
-                        .colorScheme.primaryContainer
-
-                } else {
-
-                    MaterialTheme
-                        .colorScheme.surface
-                },
-
-                contentColor = if (isUser) {
-
-                    MaterialTheme
-                        .colorScheme.onPrimaryContainer
-
-                } else {
-
-                    MaterialTheme
-                        .colorScheme.onSurface
-                }
-
-            ) {
-
-                if (isUser || isStreaming || AgentChatPolicy.isAgentOutcome(message.content)) {
-
-                    // Plain text for user messages
-                    // and incomplete streaming responses
-
-                    SelectionContainer {
-
-                        Text(
-
-                            text = if (isUser) message.content else AgentChatPolicy.displayText(message.content),
-
-                            modifier = Modifier.padding(
-                                horizontal = 12.dp,
-                                vertical = 8.dp
-                            ),
-
-                            style = MaterialTheme
-                                .typography.bodyLarge.copy(fontSize = 15.sp)
-                        )
-                    }
-
-                } else {
-
-                    // Rich Markdown for completed
-                    // AI-generated responses
-
-                    DroidMindMarkdown(
-
-                        content = message.content,
-
-                        modifier = Modifier.padding(
-                            horizontal = 12.dp,
-                            vertical = 8.dp
-                        )
+            if (isUser || isStreaming || isOutcome) {
+                SelectionContainer {
+                    Text(
+                        text = if (isUser) message.content else AgentChatPolicy.displayText(message.content),
+                        modifier = Modifier.padding(horizontal = if (isUser || isOutcome) 12.dp else 4.dp, vertical = 8.dp),
+                        style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp)
                     )
                 }
+            } else {
+                DroidMindMarkdown(
+                    content = message.content,
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp)
+                )
             }
         }
     }
 }
-
-
-// ============================================
-// AI THINKING INDICATOR
-// ============================================
 
 @Composable
 private fun ThinkingIndicator() {
@@ -1250,7 +999,7 @@ private fun ThinkingIndicator() {
             Spacer(modifier = Modifier.width(12.dp))
 
             Text(
-                text = "DroidMind is thinking...",
+                text = "Thinking…",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.primary
             )
@@ -1319,7 +1068,7 @@ private fun StreamingResponse(
 
             Text(
 
-                text = "Generating response...",
+                text = "Generating…",
 
                 style =
                     MaterialTheme.typography.labelSmall,
@@ -1453,7 +1202,8 @@ private fun MessageComposer(
     onTextChange: (String) -> Unit,
     onSend: () -> Unit,
     onStop: () -> Unit,
-    voiceActions: @Composable () -> Unit
+    toolsAction: @Composable () -> Unit,
+    microphoneAction: @Composable () -> Unit
 ) {
     val canSend = text.isNotBlank() && !isGenerating && !isLocked
     val colors = MaterialTheme.colorScheme
@@ -1463,17 +1213,19 @@ private fun MessageComposer(
     ) {
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            shape = MaterialTheme.shapes.large,
-            color = colors.surfaceContainerHigh,
-            border = BorderStroke(1.dp, colors.outlineVariant)
+            shape = MaterialTheme.shapes.extraLarge,
+            color = colors.surfaceContainerHigh
         ) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 3.dp)) {
-                // A full-width draft above the compact controls keeps long text readable.
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                toolsAction()
                 BasicTextField(
                     value = text,
                     onValueChange = onTextChange,
                     enabled = !isLocked,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 40.dp)
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                         .semantics { contentDescription = "Message draft" },
                     textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, color = colors.onSurface),
                     cursorBrush = SolidColor(colors.primary),
@@ -1483,40 +1235,47 @@ private fun MessageComposer(
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                     keyboardActions = KeyboardActions(onSend = { if (canSend) onSend() }),
                     decorationBox = { innerTextField ->
-                        Box(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp), contentAlignment = Alignment.CenterStart) {
-                            if (text.isEmpty()) Text("Ask DroidMind...", style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                        Box(
+                            Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(vertical = 10.dp),
+                            contentAlignment = Alignment.CenterStart
+                        ) {
+                            if (text.isEmpty()) Text(
+                                "Ask anything…",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = colors.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                            )
                             innerTextField()
                         }
                     }
                 )
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.End) {
-                    voiceActions()
-                    // Keep the target 48dp even though the visible button is smaller.
-                    Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                        IconButton(
-                            onClick = { if (isGenerating) onStop() else if (canSend) onSend() },
-                            enabled = !isLocked && (isGenerating || canSend),
-                            modifier = Modifier.fillMaxSize().semantics {
-                                contentDescription = if (isGenerating) "Stop generation" else "Send message"
+                microphoneAction()
+                // Keep the target 48dp even though the visible button is smaller.
+                Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                    IconButton(
+                        onClick = { if (isGenerating) onStop() else if (canSend) onSend() },
+                        enabled = !isLocked && (isGenerating || canSend),
+                        modifier = Modifier.fillMaxSize().semantics {
+                            contentDescription = if (isGenerating) "Stop generation" else "Send message"
+                        }
+                    ) {
+                        Surface(
+                            modifier = Modifier.size(36.dp),
+                            shape = CircleShape,
+                            color = when {
+                                isGenerating -> colors.errorContainer
+                                canSend -> colors.primary
+                                else -> colors.onSurface.copy(alpha = .12f)
+                            },
+                            contentColor = when {
+                                isGenerating -> colors.onErrorContainer
+                                canSend -> colors.onPrimary
+                                else -> colors.onSurface.copy(alpha = .38f)
                             }
                         ) {
-                            Surface(
-                                modifier = Modifier.size(36.dp),
-                                shape = CircleShape,
-                                color = when {
-                                    isGenerating -> colors.errorContainer
-                                    canSend -> colors.primary
-                                    else -> colors.onSurface.copy(alpha = .12f)
-                                },
-                                contentColor = when {
-                                    isGenerating -> colors.onErrorContainer
-                                    canSend -> colors.onPrimary
-                                    else -> colors.onSurface.copy(alpha = .38f)
-                                }
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    ComposerActionIcon(isGenerating = isGenerating)
-                                }
+                            Box(contentAlignment = Alignment.Center) {
+                                ComposerActionIcon(isGenerating = isGenerating)
                             }
                         }
                     }
