@@ -23,6 +23,8 @@ import com.droidmind.assistant.presentation.assistant.voice.AssistantVoiceContro
 import com.droidmind.assistant.presentation.assistant.voice.AssistantVoiceControls
 import com.droidmind.assistant.presentation.assistant.voice.VoiceSettingsDialog
 import com.droidmind.assistant.presentation.assistant.voice.VoiceInteractionPolicy
+import com.droidmind.assistant.core.notification.NotificationChatQuery
+import com.droidmind.assistant.presentation.assistant.notification.NotificationChatDialog
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -94,6 +96,7 @@ fun AssistantScreen(
     val voiceNotice by voice.notice.collectAsStateWithLifecycle()
     val voiceSettings by voice.preferences.collectAsStateWithLifecycle()
     var showVoiceSettings by remember { mutableStateOf(false) }
+    var notificationQuery by remember { mutableStateOf<NotificationChatQuery.Request?>(null) }
     DisposableEffect(voice) { onDispose { voice.close() } }
 
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -106,6 +109,7 @@ fun AssistantScreen(
             if (!assistantForeground) {
                 voice.setEnabled(false)
                 showVoiceSettings = false
+                notificationQuery = null
             }
             assistantViewModel.setAssistantForeground(assistantForeground)
         }
@@ -137,7 +141,7 @@ fun AssistantScreen(
             busy = current.isBusy || current.isAgentRequest,
             overlayOpen = drawerState.currentValue != DrawerValue.Closed ||
                 drawerState.targetValue != DrawerValue.Closed || showNewChatDialog ||
-                pendingConversationId != null || showVoiceSettings || current.conversationSwitchError != null
+                pendingConversationId != null || showVoiceSettings || notificationQuery != null || current.conversationSwitchError != null
         )
     }
 
@@ -146,10 +150,10 @@ fun AssistantScreen(
         busy = uiState.isBusy || uiState.isAgentRequest,
         overlayOpen = drawerState.currentValue != DrawerValue.Closed ||
             drawerState.targetValue != DrawerValue.Closed || showNewChatDialog ||
-            pendingConversationId != null || showVoiceSettings || uiState.conversationSwitchError != null
+            pendingConversationId != null || showVoiceSettings || notificationQuery != null || uiState.conversationSwitchError != null
     )
     SideEffect { voice.setEnabled(voiceEnabled) }
-    LaunchedEffect(uiState.conversationId) { voice.cancelAll() }
+    LaunchedEffect(uiState.conversationId) { voice.cancelAll(); notificationQuery = null }
     val voiceCanRead = voiceEnabled && voiceSettings.value != null && !voiceSettings.busy && voiceInput !is SpeechInputState.Listening &&
         voiceInput !is SpeechInputState.Processing && voiceInput !is SpeechInputState.Result
     // ========================================
@@ -635,8 +639,15 @@ fun AssistantScreen(
                     assistantViewModel::updateInput,
 
                 onSend = {
-                    voice.cancelAll()
-                    assistantViewModel.sendMessage()
+                    if (voiceCanInteractNow()) {
+                        voice.cancelAll()
+                        val request = NotificationChatQuery.parse(assistantViewModel.uiState.value.inputText)
+                        if (request != null) {
+                            // Intercept before the ViewModel saves the message or invokes a model.
+                            notificationQuery = request
+                            assistantViewModel.updateInput("")
+                        } else assistantViewModel.sendMessage()
+                    }
                 },
 
                 onStop =
@@ -648,6 +659,9 @@ fun AssistantScreen(
     // ========================================
     // VOICE SETTINGS
     // ========================================
+    if (assistantForeground) notificationQuery?.let { query ->
+        NotificationChatDialog(query, onDismiss = { notificationQuery = null })
+    }
     if (showVoiceSettings && assistantForeground) {
         VoiceSettingsDialog(
             state = voiceSettings,

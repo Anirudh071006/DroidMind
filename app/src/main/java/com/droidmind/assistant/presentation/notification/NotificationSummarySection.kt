@@ -12,6 +12,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.droidmind.assistant.core.notification.NotificationCloudSummary
+import com.droidmind.assistant.core.notification.NotificationDashboardFilter
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.droidmind.assistant.core.notification.NotificationIntelligence as Intelligence
 import com.droidmind.assistant.data.local.notification.NotificationCaptureRepository
 import com.droidmind.assistant.di.NotificationSummaryEntryPoint
@@ -26,6 +28,8 @@ internal fun NotificationSummarySection(repository: NotificationCaptureRepositor
     val owner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
     var period by remember { mutableStateOf(Intelligence.Period.TODAY) }
+    val captureState by repository.state.collectAsStateWithLifecycle()
+    var filter by remember { mutableStateOf(NotificationDashboardFilter()) }
     var snapshot by remember { mutableStateOf<NotificationCaptureRepository.SummarySnapshot?>(null) }
     var reviewed by remember { mutableStateOf<NotificationCaptureRepository.SummarySnapshot?>(null) }
     var result by remember { mutableStateOf<String?>(null) }
@@ -45,6 +49,16 @@ internal fun NotificationSummarySection(repository: NotificationCaptureRepositor
         owner.lifecycle.addObserver(observer)
         onDispose { owner.lifecycle.removeObserver(observer); reset() }
     }
+    LaunchedEffect(snapshot?.generation) {
+        val token = snapshot?.generation ?: return@LaunchedEffect
+        while (true) {
+            if (!repository.canUseSummary(token)) {
+                reset(); error = "Notification access or consent changed. Refresh again."
+                break
+            }
+            delay(500)
+        }
+    }
     Text("Notification insights", style = MaterialTheme.typography.titleLarge)
     Text("Category-based estimates only. Not message content or actual urgency. Refresh for a new snapshot.")
     Intelligence.Period.entries.forEach { option ->
@@ -53,11 +67,13 @@ internal fun NotificationSummarySection(repository: NotificationCaptureRepositor
             Text(option.label)
         }
     }
+    NotificationDashboardFilters(selected = captureState.selected, filter = filter, enabled = !busy,
+        onChange = { reset(); filter = it })
     Button(enabled = !busy, onClick = {
-        reset(); busy = true; val token = revision; val requested = period
+        reset(); busy = true; val token = revision; val requested = period; val requestedFilter = filter
         job = scope.launch {
             try {
-                val next = repository.summarySnapshot(requested)
+                val next = repository.summarySnapshot(requested, requestedFilter)
                 if (revision == token) {
                     snapshot = next
                     if (next == null) error = "Summary unavailable. Check capture consent and Android access."
@@ -67,15 +83,13 @@ internal fun NotificationSummarySection(repository: NotificationCaptureRepositor
     }) { Text("Refresh local summary") }
     snapshot?.let { captured ->
         val summary = captured.summary
-        Text(summary.localText(), style = MaterialTheme.typography.bodyLarge)
-        Text("By application", style = MaterialTheme.typography.titleMedium)
-        summary.byApp.forEach { (app, count) -> Text("$app: $count") }
-        Text("By Android category", style = MaterialTheme.typography.titleMedium)
-        summary.byCategory.forEach { (category, count) -> Text("$category: $count") }
-        Text("AI summary is optional. Only aggregate category and priority counts are sent; app names, timestamps and messages stay local.")
-        OutlinedButton(enabled = !busy && summary.total > 0, onClick = { reviewed = captured }) {
-            Text("Review data for Gemini")
-        }
+        NotificationDashboardCards(summary)
+        if (filter.isUnfiltered) {
+            Text("AI summary is optional. Only aggregate category and priority counts are sent; app names, timestamps and messages stay local.")
+            OutlinedButton(enabled = !busy && summary.total > 0, onClick = { reviewed = captured }) {
+                Text("Review data for Gemini")
+            }
+        } else Text("Filtered insights stay local. Reset filters to review an aggregate Gemini summary.")
     }
     if (busy) {
         LinearProgressIndicator(modifier = Modifier.fillMaxWidth())

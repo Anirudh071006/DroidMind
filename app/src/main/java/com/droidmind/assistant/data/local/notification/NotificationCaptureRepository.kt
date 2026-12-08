@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Room
 import androidx.room.withTransaction
 import com.droidmind.assistant.core.notification.NotificationAccess
+import com.droidmind.assistant.core.notification.NotificationDashboardFilter
 import com.droidmind.assistant.core.notification.NotificationCapturePolicy as Policy
 import java.io.File
 import java.time.ZoneId
@@ -128,12 +129,15 @@ class NotificationCaptureRepository internal constructor(
     data class SummarySnapshot(val generation: Long, val summary: Intelligence.Summary)
 
     // A consistent snapshot of all retained rows, not only the 10-row preview.
-    suspend fun summarySnapshot(period: Intelligence.Period): SummarySnapshot? = lock.withLock {
+    suspend fun summarySnapshot(period: Intelligence.Period,
+                                filter: NotificationDashboardFilter = NotificationDashboardFilter()): SummarySnapshot? = lock.withLock {
         val current = mutable.value
         if (!current.ready || !current.enabled || current.error || !hasAccess()) return@withLock null
         try {
             val now = clock()
+            if (filter.packageName != null && filter.packageName !in current.selected) return@withLock null
             val rows = dao.summaryRows().map { Intelligence.Event(it.packageName, it.postedAt, it.category) }
+                .filter(filter::matches)
             if (!hasAccess()) return@withLock null
             SummarySnapshot(current.generation,
                 Intelligence.summarize(rows, current.selected, period, now, ZoneId.systemDefault()))
