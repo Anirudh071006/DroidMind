@@ -222,10 +222,7 @@ fun DroidMindNavigation(
                 route = DroidMindDestination.SETTINGS.route
             ) {
 
-                DestinationPlaceholder(
-                    destination =
-                        DroidMindDestination.SETTINGS
-                )
+                com.droidmind.assistant.presentation.settings.DroidMindSettingsScreen()
             }
         }
     }

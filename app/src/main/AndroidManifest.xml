@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
     <queries>
@@ -31,6 +32,20 @@
 
         <!-- Telegram -->
         <package android:name="org.telegram.messenger" />
+        <!-- Camera applications -->
+        <package android:name="com.oppo.camera" />
+        <package android:name="com.android.camera" />
+        <package android:name="com.android.camera2" />
+        <package android:name="com.google.android.GoogleCamera" />
+        <package android:name="com.sec.android.app.camera" />
+
+        <!-- Calculator applications -->
+        <package android:name="com.coloros.calculator" />
+        <package android:name="com.android.calculator2" />
+        <package android:name="com.google.android.calculator" />
+        <package android:name="com.oplus.calculator" />
+        <package android:name="com.sec.android.app.popupcalculator" />
+        <package android:name="com.miui.calculator" />
 
 
         <intent><action android:name="android.speech.RecognitionService" /></intent>

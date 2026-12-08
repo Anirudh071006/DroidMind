@@ -79,8 +79,8 @@ class AppLaunchTool internal constructor(
         description =
             "Requests opening a supported installed application. " +
                     "Supported apps: YouTube, WhatsApp, WhatsApp Business, " +
-                    "Instagram, Chrome, Gmail, Google Maps, Spotify " +
-                    "and Telegram. Requires user confirmation.",
+                    "Instagram, Chrome, Gmail, Google Maps, Spotify, " +
+                    "Telegram, Camera and Calculator. Requires user confirmation.",
 
         parameters = listOf(
 
@@ -177,11 +177,21 @@ class AppLaunchTool internal constructor(
 
         return try {
 
-            val launched = launchApp(
-                supportedApp.packageName
-            )
+            val packageCandidates =
+                listOf(supportedApp.packageName) +
+                        supportedApp.fallbackPackages
 
-            if (!launched) {
+            val launchedPackage = packageCandidates
+                .distinct()
+                .firstOrNull { packageName ->
+                    try {
+                        launchApp(packageName)
+                    } catch (e: ActivityNotFoundException) {
+                        false
+                    }
+                }
+
+            if (launchedPackage == null) {
 
                 return failure(
 
@@ -214,9 +224,8 @@ class AppLaunchTool internal constructor(
 
                     put(
                         "package_name",
-                        supportedApp.packageName
+                        launchedPackage
                     )
-
                     put(
                         "launch_requested",
                         true
@@ -281,10 +290,9 @@ class AppLaunchTool internal constructor(
     // ========================================
 
     private data class SupportedApp(
-
         val displayName: String,
-
-        val packageName: String
+        val packageName: String,
+        val fallbackPackages: List<String> = emptyList()
     )
 
     // ========================================
@@ -348,7 +356,29 @@ class AppLaunchTool internal constructor(
             "telegram" to SupportedApp(
                 "Telegram",
                 "org.telegram.messenger"
-            )
+            ),
+            "camera" to SupportedApp(
+                displayName = "Camera",
+                packageName = "com.oppo.camera",
+                fallbackPackages = listOf(
+                    "com.android.camera",
+                    "com.android.camera2",
+                    "com.google.android.GoogleCamera",
+                    "com.sec.android.app.camera"
+                )
+            ),
+
+            "calculator" to SupportedApp(
+                displayName = "Calculator",
+                packageName = "com.coloros.calculator",
+                fallbackPackages = listOf(
+                    "com.android.calculator2",
+                    "com.google.android.calculator",
+                    "com.oplus.calculator",
+                    "com.sec.android.app.popupcalculator",
+                    "com.miui.calculator"
+                )
+            ),
         )
     }
 }

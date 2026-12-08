@@ -358,7 +358,9 @@ class UserVisibleCommandMatcher @Inject constructor(
 
             "spotify" to "Spotify",
 
-            "telegram" to "Telegram"
+            "telegram" to "Telegram",
+            "camera" to "Camera",
+            "calculator" to "Calculator",
         )
 
         // ------------------------------------
