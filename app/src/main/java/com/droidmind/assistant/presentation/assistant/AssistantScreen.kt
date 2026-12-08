@@ -86,6 +86,7 @@ fun AssistantScreen(
 
     val scope = rememberCoroutineScope()
 
+    val notificationContext = LocalContext.current
     val voiceContext = LocalContext.current.applicationContext
     val voice = remember(voiceContext) { AssistantVoiceController(voiceContext) }
     val voiceInput by voice.input.collectAsStateWithLifecycle()
@@ -584,6 +585,19 @@ fun AssistantScreen(
             // =================================
             // MESSAGE COMPOSER
             // =================================
+
+            TextButton(
+                enabled = voiceEnabled,
+                onClick = {
+                    if (voiceCanInteractNow()) {
+                        voice.cancelAll()
+                        notificationContext.startActivity(android.content.Intent(
+                            notificationContext,
+                            com.droidmind.assistant.presentation.notification.NotificationSetupActivity::class.java
+                        ))
+                    }
+                }
+            ) { Text("Notification intelligence") }
 
             AssistantVoiceControls(
                 controller = voice,
