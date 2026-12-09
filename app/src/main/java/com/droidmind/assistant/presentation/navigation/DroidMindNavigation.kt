@@ -46,10 +46,23 @@ private val FloatingBarHeight = 60.dp
 private val FloatingBarBottomGap = 10.dp
 private val ComposerClearance = 80.dp
 
+// Preserve the existing entry point for callers that supply ViewModels directly.
 @Composable
 fun DroidMindNavigation(
     assistantViewModel: AssistantViewModel,
     historyViewModel: ConversationHistoryViewModel
+) {
+    DroidMindNavigation(
+        getAssistantViewModel = { assistantViewModel },
+        getHistoryViewModel = { historyViewModel }
+    )
+}
+
+// MainActivity uses providers so Home does not eagerly instantiate chat ViewModels.
+@Composable
+fun DroidMindNavigation(
+    getAssistantViewModel: () -> AssistantViewModel,
+    getHistoryViewModel: () -> ConversationHistoryViewModel
 ) {
     val context = LocalContext.current
     val navController = rememberNavController()
@@ -100,8 +113,8 @@ fun DroidMindNavigation(
 
                 composable(DroidMindDestination.ASSISTANT.route) {
                     AssistantScreen(
-                        assistantViewModel = assistantViewModel,
-                        historyViewModel = historyViewModel,
+                        assistantViewModel = getAssistantViewModel(),
+                        historyViewModel = getHistoryViewModel(),
                         bottomNavigationClearance = if (keyboardVisible) 0.dp else ComposerClearance
                     )
                 }

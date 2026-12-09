@@ -63,6 +63,9 @@ import com.droidmind.assistant.core.designsystem.DroidMindMarkdown
 import com.droidmind.assistant.presentation.history.ConversationHistoryDrawer
 import com.droidmind.assistant.presentation.history.ConversationHistoryViewModel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.conflate
 
 // ============================================
 // MAIN ASSISTANT SCREEN
@@ -196,36 +199,42 @@ fun AssistantScreen(
     // AUTOMATIC SCROLLING
     // ========================================
 
+    // Keep streaming text observable without restarting the scroll effect for every chunk.
+    val latestStreamingText = rememberUpdatedState(uiState.streamingText)
+
     LaunchedEffect(
         uiState.conversationId,
         uiState.isLoading,
         uiState.messages.size,
         uiState.isGenerating,
         uiState.isSaving,
-        uiState.streamingText,
+        uiState.isAgentRequest,
         uiState.errorMessage,
         uiState.isStopped,
         uiState.agentApproval?.id,
         uiState.agentPreviousOutcomes
     ) {
+        if (uiState.messages.isNotEmpty() && !uiState.isLoading) {
+            val hasStatusItem = uiState.isGenerating || uiState.isSaving ||
+                    uiState.isAgentRequest || uiState.errorMessage != null || uiState.isStopped
+            val endIndex = uiState.messages.size + if (hasStatusItem) 1 else 0
 
-        if (
-            uiState.messages.isNotEmpty() &&
-            !uiState.isLoading
-        ) {
-
-            val hasStatusItem =
-                uiState.isGenerating ||
-                        uiState.isSaving ||
-                        uiState.isAgentRequest ||
-                        uiState.errorMessage != null ||
-                        uiState.isStopped
-
-            val endIndex =
-                uiState.messages.size +
-                        if (hasStatusItem) 1 else 0
-
-            listState.scrollToItem(endIndex)
+            if (uiState.isGenerating && !uiState.isSaving && !uiState.isAgentRequest) {
+                // Coalesce only scroll requests, never the response text or saved messages.
+                // Structural state changes cancel this collector and scroll to the new end.
+                snapshotFlow { latestStreamingText.value }
+                    .conflate()
+                    .collect {
+                        listState.scrollToItem(endIndex)
+                        delay(50L)
+                    }
+            } else if (uiState.isSaving) {
+                snapshotFlow { latestStreamingText.value }.collect {
+                    listState.scrollToItem(endIndex)
+                }
+            } else {
+                listState.scrollToItem(endIndex)
+            }
         }
     }
 
@@ -410,7 +419,8 @@ fun AssistantScreen(
                     items(
                         items = uiState.messages,
 
-                        key = { message -> message.id }
+                        key = { message -> message.id },
+                        contentType = { message -> message.role }
 
                     ) { message ->
 
