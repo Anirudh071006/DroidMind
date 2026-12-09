@@ -1,4 +1,3 @@
-
 package com.droidmind.assistant.presentation.home
 
 import androidx.compose.foundation.layout.*
@@ -16,7 +15,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathBuilder
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -33,7 +31,8 @@ import com.droidmind.assistant.presentation.navigation.NavigationIcons
 fun HomeScreen(
     onOpenAssistant: () -> Unit,
     onOpenRoutines: () -> Unit,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    onOpenNotifications: () -> Unit = onOpenSettings
 ) {
 
     Box(
@@ -56,7 +55,7 @@ fun HomeScreen(
                 onOpenSettings = onOpenSettings
             )
 
-            Spacer(modifier = Modifier.height(30.dp))
+            Spacer(modifier = Modifier.height(20.dp))
 
             WelcomeSection()
 
@@ -66,11 +65,7 @@ fun HomeScreen(
                 state = AssistantOrbState.IDLE
             )
 
-            Spacer(modifier = Modifier.height(8.dp))
-
-            AssistantIntroduction()
-
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
             DroidMindButton(
                 text = "Open assistant",
@@ -79,10 +74,13 @@ fun HomeScreen(
                 onClick = onOpenAssistant
             )
 
-            Spacer(modifier = Modifier.height(30.dp))
+            Spacer(modifier = Modifier.height(24.dp))
 
             QuickAccessSection(
-                onOpenRoutines = onOpenRoutines
+                onOpenAssistant = onOpenAssistant,
+                onOpenRoutines = onOpenRoutines,
+                onOpenSettings = onOpenSettings,
+                onOpenNotifications = onOpenNotifications
             )
 
             Spacer(modifier = Modifier.height(24.dp))
@@ -158,15 +156,6 @@ private fun WelcomeSection() {
     Column {
 
         Text(
-            text = "YOUR PERSONAL AI WORKSPACE",
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.primary,
-            letterSpacing = 1.sp
-        )
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        Text(
             text = "What shall we\naccomplish today?",
             style = MaterialTheme.typography.headlineLarge,
             fontWeight = FontWeight.Bold,
@@ -176,39 +165,9 @@ private fun WelcomeSection() {
         Spacer(modifier = Modifier.height(8.dp))
 
         Text(
-            text = "Think. Plan. Get things done.",
+            text = "Your personal AI workspace for everyday tasks.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-    }
-}
-
-// ============================================
-// ASSISTANT INTRODUCTION
-// ============================================
-
-@Composable
-private fun AssistantIntroduction() {
-
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-
-        Text(
-            text = "Your intelligent companion",
-            style = MaterialTheme.typography.titleLarge,
-            color = MaterialTheme.colorScheme.onBackground,
-            textAlign = TextAlign.Center
-        )
-
-        Spacer(modifier = Modifier.height(6.dp))
-
-        Text(
-            text = "One workspace. Endless possibilities.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center
         )
     }
 }
@@ -219,7 +178,10 @@ private fun AssistantIntroduction() {
 
 @Composable
 private fun QuickAccessSection(
-    onOpenRoutines: () -> Unit
+    onOpenAssistant: () -> Unit,
+    onOpenRoutines: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onOpenNotifications: () -> Unit
 ) {
 
     Column(
@@ -241,15 +203,18 @@ private fun QuickAccessSection(
             DroidMindFeatureCard(
                 modifier = Modifier.weight(1f),
                 title = "Notifications",
-                description = "Intelligent briefing",
-                icon = DashboardIcons.Notifications
+                description = "Activity insights",
+                icon = DashboardIcons.Notifications,
+                onClick = onOpenNotifications
             )
 
             DroidMindFeatureCard(
                 modifier = Modifier.weight(1f),
-                title = "Tasks",
-                description = "Stay productive",
-                icon = DashboardIcons.Tasks
+                title = "Memory",
+                description = "Saved personal context",
+                icon = DashboardIcons.Memory,
+                statusText = "In settings →",
+                onClick = onOpenSettings
             )
         }
 
@@ -262,15 +227,17 @@ private fun QuickAccessSection(
 
             DroidMindFeatureCard(
                 modifier = Modifier.weight(1f),
-                title = "Device",
-                description = "System insights",
-                icon = DashboardIcons.Device
+                title = "Device tools",
+                description = "Try native commands",
+                icon = DashboardIcons.Device,
+                statusText = "Assistant →",
+                onClick = onOpenAssistant
             )
 
             DroidMindFeatureCard(
                 modifier = Modifier.weight(1f),
                 title = "Routines",
-                description = "Smart automation",
+                description = "Schedules & reminders",
                 icon = NavigationIcons.Routines,
                 onClick = onOpenRoutines
             )
@@ -375,30 +342,27 @@ private object DashboardIcons {
         curveTo(11f, 22f, 13f, 22f, 14f, 20f)
     }
 
-    // TASKS ICON
+    // PERSONAL MEMORY ICON
 
-    val Tasks = createIcon("Tasks") {
+    val Memory = createIcon("Memory") {
+        // Notebook outline
+        moveTo(6f, 3f)
+        lineTo(19f, 3f)
+        lineTo(19f, 21f)
+        lineTo(6f, 21f)
+        curveTo(4f, 21f, 3f, 20f, 3f, 18f)
+        lineTo(3f, 6f)
+        curveTo(3f, 4f, 4f, 3f, 6f, 3f)
+        close()
 
-        moveTo(9f, 5f)
-        lineTo(21f, 5f)
-
-        moveTo(9f, 12f)
-        lineTo(21f, 12f)
-
-        moveTo(9f, 19f)
-        lineTo(21f, 19f)
-
-        moveTo(3f, 5f)
-        lineTo(4.5f, 6.5f)
-        lineTo(7f, 3.5f)
-
-        moveTo(3f, 12f)
-        lineTo(4.5f, 13.5f)
-        lineTo(7f, 10.5f)
-
-        moveTo(3f, 19f)
-        lineTo(4.5f, 20.5f)
-        lineTo(7f, 17.5f)
+        moveTo(7f, 3f)
+        lineTo(7f, 21f)
+        moveTo(10f, 8f)
+        lineTo(16f, 8f)
+        moveTo(10f, 12f)
+        lineTo(16f, 12f)
+        moveTo(10f, 16f)
+        lineTo(14f, 16f)
     }
 
     // DEVICE ICON

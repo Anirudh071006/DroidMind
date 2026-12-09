@@ -1,89 +1,70 @@
-<?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
-    <uses-permission android:name="android.permission.INTERNET" />
-    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-
-    <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+    <uses-permission android:name="com.android.alarm.permission.SET_ALARM"/>
     <queries>
-
-        <!-- YouTube -->
-        <package android:name="com.google.android.youtube" />
-
-        <!-- WhatsApp -->
-        <package android:name="com.whatsapp" />
-
-        <!-- WhatsApp Business -->
-        <package android:name="com.whatsapp.w4b" />
-
-        <!-- Instagram -->
-        <package android:name="com.instagram.android" />
-
-        <!-- Chrome -->
-        <package android:name="com.android.chrome" />
-
-        <!-- Gmail -->
-        <package android:name="com.google.android.gm" />
-
-        <!-- Google Maps -->
-        <package android:name="com.google.android.apps.maps" />
-
-        <!-- Spotify -->
-        <package android:name="com.spotify.music" />
-
-        <!-- Telegram -->
-        <package android:name="org.telegram.messenger" />
-        <!-- Camera applications -->
-        <package android:name="com.oppo.camera" />
-        <package android:name="com.android.camera" />
-        <package android:name="com.android.camera2" />
-        <package android:name="com.google.android.GoogleCamera" />
-        <package android:name="com.sec.android.app.camera" />
-
-        <!-- Calculator applications -->
-        <package android:name="com.coloros.calculator" />
-        <package android:name="com.android.calculator2" />
-        <package android:name="com.google.android.calculator" />
-        <package android:name="com.oplus.calculator" />
-        <package android:name="com.sec.android.app.popupcalculator" />
-        <package android:name="com.miui.calculator" />
-
-
-        <intent><action android:name="android.speech.RecognitionService" /></intent>
-
-        <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
+        <!--  YouTube  -->
+        <package android:name="com.google.android.youtube"/>
+        <!--  WhatsApp  -->
+        <package android:name="com.whatsapp"/>
+        <!--  WhatsApp Business  -->
+        <package android:name="com.whatsapp.w4b"/>
+        <!--  Instagram  -->
+        <package android:name="com.instagram.android"/>
+        <!--  Chrome  -->
+        <package android:name="com.android.chrome"/>
+        <!--  Gmail  -->
+        <package android:name="com.google.android.gm"/>
+        <!--  Google Maps  -->
+        <package android:name="com.google.android.apps.maps"/>
+        <!--  Spotify  -->
+        <package android:name="com.spotify.music"/>
+        <!--  Telegram  -->
+        <package android:name="org.telegram.messenger"/>
+        <!--  Camera applications  -->
+        <package android:name="com.oppo.camera"/>
+        <package android:name="com.android.camera"/>
+        <package android:name="com.android.camera2"/>
+        <package android:name="com.google.android.GoogleCamera"/>
+        <package android:name="com.sec.android.app.camera"/>
+        <!--  Calculator applications  -->
+        <package android:name="com.coloros.calculator"/>
+        <package android:name="com.android.calculator2"/>
+        <package android:name="com.google.android.calculator"/>
+        <package android:name="com.oplus.calculator"/>
+        <package android:name="com.sec.android.app.popupcalculator"/>
+        <package android:name="com.miui.calculator"/>
+        <intent>
+            <action android:name="android.speech.RecognitionService"/>
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE"/>
+        </intent>
     </queries>
-
-    <uses-permission android:name="android.permission.RECORD_AUDIO" />
-    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-
-    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
-    <application android:name=".DroidMindApplication" android:allowBackup="true" android:dataExtractionRules="@xml/data_extraction_rules" android:fullBackupContent="@xml/backup_rules" android:icon="@mipmap/ic_launcher" android:label="@string/app_name" android:roundIcon="@mipmap/ic_launcher_round" android:supportsRtl="true" android:theme="@style/Theme.DroidMind">
+    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/>
+    <application android:name=".DroidMindApplication" android:allowBackup="false" android:dataExtractionRules="@xml/data_extraction_rules" android:fullBackupContent="@xml/backup_rules" android:icon="@mipmap/ic_launcher" android:label="@string/app_name" android:roundIcon="@mipmap/ic_launcher_round" android:supportsRtl="true" android:theme="@style/Theme.DroidMind">
         <activity android:name=".MainActivity" android:exported="true" android:label="@string/app_name" android:theme="@style/Theme.DroidMind" android:windowSoftInputMode="adjustResize">
             <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-
-                <category android:name="android.intent.category.LAUNCHER" />
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
-        <activity android:name=".presentation.notification.NotificationSetupActivity"
-            android:exported="false" android:label="Notification Intelligence" />
-        <service android:name=".service.notification.DroidMindNotificationListener"
-            android:exported="false" android:label="DroidMind notification intelligence"
-            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+        <activity android:name=".presentation.notification.NotificationSetupActivity" android:exported="false" android:label="Notification Intelligence"/>
+        <service android:name=".service.notification.DroidMindNotificationListener" android:exported="false" android:label="DroidMind notification intelligence" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
             <intent-filter>
-                <action android:name="android.service.notification.NotificationListenerService" />
+                <action android:name="android.service.notification.NotificationListenerService"/>
             </intent-filter>
         </service>
-        <receiver
-            android:name="com.droidmind.assistant.service.routine.RoutineAlarmReceiver"
-            android:exported="false">
+        <receiver android:name="com.droidmind.assistant.service.routine.RoutineAlarmReceiver" android:exported="false">
             <intent-filter>
-                <action android:name="android.intent.action.BOOT_COMPLETED" />
-                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
-                <action android:name="android.intent.action.TIME_SET" />
-                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
-                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
+                <action android:name="android.intent.action.BOOT_COMPLETED"/>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
+                <action android:name="android.intent.action.TIME_SET"/>
+                <action android:name="android.intent.action.TIMEZONE_CHANGED"/>
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED"/>
             </intent-filter>
         </receiver>
     </application>

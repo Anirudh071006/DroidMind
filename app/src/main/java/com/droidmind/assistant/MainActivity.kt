@@ -1,4 +1,3 @@
-
 package com.droidmind.assistant
 
 import android.os.Bundle
@@ -33,8 +32,8 @@ class MainActivity : ComponentActivity() {
             DroidMindTheme {
 
                 DroidMindNavigation(
-                    assistantViewModel = assistantViewModel,
-                    historyViewModel = historyViewModel
+                    getAssistantViewModel = { assistantViewModel },
+                    getHistoryViewModel = { historyViewModel }
                 )
             }
         }

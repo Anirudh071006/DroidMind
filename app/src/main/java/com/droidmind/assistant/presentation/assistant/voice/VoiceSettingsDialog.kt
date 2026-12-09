@@ -32,15 +32,11 @@ internal fun VoiceSettingsDialog(
         onDismissRequest = { if (!state.busy) onDismiss() },
         containerColor = MaterialTheme.colorScheme.surface,
         title = {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Voice settings", style = MaterialTheme.typography.headlineSmall)
-                Text("Personalize input and playback", style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+            Text("Voice settings", style = MaterialTheme.typography.headlineSmall)
         },
         text = {
             Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                VoiceSettingsGroup("Speech input", "Recognition and privacy") {
+                VoiceSettingsGroup("Speech input") {
                     LanguagePicker("Input language", draft.inputLanguage, !state.busy) { draft = draft.copy(inputLanguage = it) }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -56,7 +52,7 @@ internal fun VoiceSettingsDialog(
                         Text("Strict on-device recognition is unavailable on this device. Change this setting to use voice input.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                     }
                 }
-                VoiceSettingsGroup("Speech output", "Read-aloud preferences") {
+                VoiceSettingsGroup("Speech output") {
                     LanguagePicker("Read-aloud language", draft.outputLanguage, !state.busy) { draft = draft.copy(outputLanguage = it) }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -65,23 +61,15 @@ internal fun VoiceSettingsDialog(
                     }
                     Slider(value = draft.speechRate, onValueChange = { draft = draft.copy(speechRate = it) }, valueRange = 0.5f..2f, steps = 5, enabled = !state.busy)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Slow", style = MaterialTheme.typography.labelSmall)
-                        Text("Fast", style = MaterialTheme.typography.labelSmall)
-                    }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text("Voice pitch", style = MaterialTheme.typography.titleSmall)
                         Text(String.format(Locale.ROOT, "%.2fx", draft.pitch), style = MaterialTheme.typography.labelLarge)
                     }
                     Slider(value = draft.pitch, onValueChange = { draft = draft.copy(pitch = it) }, valueRange = 0.5f..2f, steps = 5, enabled = !state.busy)
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Low", style = MaterialTheme.typography.labelSmall)
-                        Text("High", style = MaterialTheme.typography.labelSmall)
-                    }
                 }
-                VoiceSettingsGroup("Privacy & availability", "You remain in control") {
-                    Text("Language support depends on installed speech services. Settings do not change the app language, translate responses, or approve commands automatically. System recognition and read aloud may use the internet.", style = MaterialTheme.typography.bodySmall)
+                VoiceSettingsGroup("Privacy & availability") {
+                    Text("System recognition and read aloud may use online services. Language availability depends on installed speech services. These preferences do not translate responses, change app language or approve commands.", style = MaterialTheme.typography.bodySmall)
                 }
-                OutlinedButton(enabled = !state.busy, onClick = { draft = VoicePreferences() }, modifier = Modifier.fillMaxWidth()) { Text("Reset draft to defaults") }
+                TextButton(enabled = !state.busy, onClick = { draft = VoicePreferences() }) { Text("Reset to defaults") }
                 if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 state.error?.let {
                     Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
@@ -96,29 +84,48 @@ internal fun VoiceSettingsDialog(
 }
 
 @Composable
-private fun LanguagePicker(label: String, language: VoiceLanguage, enabled: Boolean, onSelected: (VoiceLanguage) -> Unit) {
+private fun LanguagePicker(
+    label: String,
+    language: VoiceLanguage,
+    enabled: Boolean,
+    onSelected: (VoiceLanguage) -> Unit
+) {
     var expanded by remember { mutableStateOf(false) }
-    Column {
-        Text(label, style = MaterialTheme.typography.labelMedium)
-        Box {
-            OutlinedButton(enabled = enabled, onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) { Text(language.label) }
-            DropdownMenu(expanded = expanded && enabled, onDismissRequest = { expanded = false }) {
-                VoiceLanguage.entries.forEach { option ->
-                    DropdownMenuItem(text = { Text(option.label) }, onClick = { expanded = false; onSelected(option) })
-                }
+    LaunchedEffect(enabled) { if (!enabled) expanded = false }
+    Box(Modifier.fillMaxWidth()) {
+        TextButton(
+            enabled = enabled,
+            onClick = { expanded = true },
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            contentPadding = PaddingValues(vertical = 6.dp)
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(label, style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else 0.38f))
+                Text(language.label, style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (enabled) 1f else 0.38f))
+            }
+            Text("›", style = MaterialTheme.typography.titleLarge)
+        }
+        DropdownMenu(expanded = expanded && enabled, onDismissRequest = { expanded = false }) {
+            VoiceLanguage.entries.forEach { option ->
+                DropdownMenuItem(
+                    text = { Text(option.label) },
+                    onClick = { expanded = false; onSelected(option) }
+                )
             }
         }
     }
 }
 
 @Composable
-private fun VoiceSettingsGroup(title: String, subtitle: String, content: @Composable ColumnScope.() -> Unit) {
-    OutlinedCard(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.height(2.dp))
-            content()
+private fun VoiceSettingsGroup(title: String, content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(title, style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.primary)
+        Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp), content = content)
         }
     }
 }

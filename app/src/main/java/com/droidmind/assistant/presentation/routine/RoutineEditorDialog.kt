@@ -3,6 +3,10 @@ package com.droidmind.assistant.presentation.routine
 import android.app.TimePickerDialog
 import java.time.LocalTime
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -34,14 +38,24 @@ internal fun RoutineEditorDialog(initial: RoutineEntity?, onDismiss: () -> Unit,
                 OutlinedTextField(value = title, onValueChange = { if (it.length <= 80 && it.none { ch -> ch.isISOControl() }) title = it },
                     label = { Text("Routine name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 Text("Action", style = MaterialTheme.typography.labelLarge)
-                RoutineKind.entries.forEach { option ->
-                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                        RadioButton(selected = kind == option, onClick = { kind = option })
-                        Text(RoutineUiPolicy.kindLabel(option.name), style = MaterialTheme.typography.bodyMedium)
+                Column(Modifier.selectableGroup()) {
+                    RoutineKind.entries.forEach { option ->
+                        Row(
+                            Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                .selectable(selected = kind == option, role = Role.RadioButton, onClick = { kind = option }),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(selected = kind == option, onClick = null)
+                            Spacer(Modifier.width(12.dp))
+                            Text(RoutineUiPolicy.kindLabel(option.name), style = MaterialTheme.typography.bodyMedium)
+                        }
                     }
                 }
-                Text(if (kind == RoutineKind.REMINDER) "Posts a local reminder with your routine name." else "Stores a battery percentage in local execution history.", style = MaterialTheme.typography.bodySmall)
-                OutlinedButton(onClick = { picker = true }, modifier = Modifier.fillMaxWidth()) { Text("Time: ${RoutineUiPolicy.timeLabel(hour, minute)}") }
+                Text(if (kind == RoutineKind.REMINDER) "Posts a local reminder." else "Records battery percentage in history.", style = MaterialTheme.typography.bodySmall)
+                Text("Time", style = MaterialTheme.typography.labelLarge)
+                FilledTonalButton(onClick = { picker = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text(RoutineUiPolicy.timeLabel(hour, minute), style = MaterialTheme.typography.titleLarge)
+                }
                 Text("Repeat", style = MaterialTheme.typography.labelLarge)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     FilterChip(selected = mask == RoutinePolicy.DAILY, onClick = { mask = RoutinePolicy.DAILY }, label = { Text("Daily") })
@@ -55,7 +69,7 @@ internal fun RoutineEditorDialog(initial: RoutineEntity?, onDismiss: () -> Unit,
                     }
                 }
                 if (mask == 0) Text("Select at least one day.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                Text("Check AM/PM and selected days. Save, then enable before the scheduled minute. Past occurrences are not replayed. Scheduling is approximate.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Enable before the scheduled time. Past occurrences are not replayed. Android may delay delivery.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
         confirmButton = { TextButton(enabled = spec != null && !picker, onClick = { spec?.let(onSave) }) { Text("Save") } },

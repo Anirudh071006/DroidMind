@@ -33,7 +33,9 @@ fun ResponseActionBar(
     content: String,
     canRegenerate: Boolean,
     onRegenerate: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    canReadAloud: Boolean = false,
+    onReadAloud: (() -> Unit)? = null
 ) {
 
     val context = LocalContext.current
@@ -75,6 +77,14 @@ fun ResponseActionBar(
                 onClick = onRegenerate
             )
         }
+        if (onReadAloud != null) {
+            ResponseActionButton(
+                action = ResponseAction.READ_ALOUD,
+                description = "Read aloud",
+                onClick = onReadAloud,
+                enabled = canReadAloud
+            )
+        }
     }
 }
 
@@ -85,7 +95,8 @@ fun ResponseActionBar(
 private enum class ResponseAction {
     COPY,
     SHARE,
-    REGENERATE
+    REGENERATE,
+    READ_ALOUD
 }
 
 // ============================================
@@ -179,11 +190,13 @@ private fun shareResponse(
 private fun ResponseActionButton(
     action: ResponseAction,
     description: String,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    enabled: Boolean = true
 ) {
 
     IconButton(
         onClick = onClick,
+        enabled = enabled,
 
         modifier = Modifier
             .size(48.dp)
@@ -206,7 +219,7 @@ private fun ResponseActionIcon(
 ) {
 
     val iconColor =
-        MaterialTheme.colorScheme.onSurfaceVariant
+        LocalContentColor.current
 
     Canvas(
         modifier = Modifier.size(20.dp)
@@ -232,6 +245,25 @@ private fun ResponseActionIcon(
         }
 
         when (action) {
+            ResponseAction.READ_ALOUD -> {
+                val outline = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(w * .12f, h * .38f)
+                    lineTo(w * .30f, h * .38f)
+                    lineTo(w * .52f, h * .18f)
+                    lineTo(w * .52f, h * .82f)
+                    lineTo(w * .30f, h * .62f)
+                    lineTo(w * .12f, h * .62f)
+                    close()
+                }
+                drawPath(outline, iconColor, style = Stroke(stroke, cap = StrokeCap.Round))
+                drawArc(iconColor, -55f, 110f, false,
+                    topLeft = point(.38f, .25f), size = Size(w * .40f, h * .50f),
+                    style = Stroke(stroke, cap = StrokeCap.Round))
+                drawArc(iconColor, -55f, 110f, false,
+                    topLeft = point(.30f, .08f), size = Size(w * .66f, h * .84f),
+                    style = Stroke(stroke, cap = StrokeCap.Round))
+            }
+
 
             // COPY ICON
 

@@ -59,15 +59,18 @@ internal fun NotificationChatDialog(request: Query.Request, onDismiss: () -> Uni
     }
     val token = generation
     val visibleAnswer = if (token != null && (state.generation != token || !state.enabled || !state.granted ||
-            state.error || !NotificationAccess.granted(context))) "Notification access or consent changed." else answer
+                state.error || !NotificationAccess.granted(context))) "Notification access or consent changed." else answer
     AlertDialog(onDismissRequest = onDismiss,
         properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
-        title = { Text("Local notification answer") },
+        title = { Text("Notification insights", style = MaterialTheme.typography.titleLarge) },
+        containerColor = MaterialTheme.colorScheme.surface,
         text = { Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (busy) { LinearProgressIndicator(Modifier.fillMaxWidth()); Text("Reading local metadata…") }
-            else Text(visibleAnswer ?: "No local answer available.")
-            Text("Not saved in chat history or sent to Gemini.", style = MaterialTheme.typography.bodySmall)
+            if (busy) { LinearProgressIndicator(Modifier.fillMaxWidth()); Text("Reading metadata…", style = MaterialTheme.typography.bodySmall) }
+            else Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.fillMaxWidth()) {
+                Text(visibleAnswer ?: "No local answer available.", Modifier.padding(14.dp), style = MaterialTheme.typography.bodyMedium)
+            }
+            Text("Not saved in chat history or sent to Gemini.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         } },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } })
 }
